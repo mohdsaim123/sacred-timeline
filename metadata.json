@@ -1,0 +1,6 @@
+{
+  "name": "Sacred Timeline",
+  "description": "A personal desktop life archive, hierarchical goal roadmap, strategic decision studio, and analog 35mm film camera memory viewer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

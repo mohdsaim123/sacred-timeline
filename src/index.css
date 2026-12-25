@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #0b0b0d;
+    color: #f4f1ea;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: #0b0b0d;
+    color: #f4f1ea;
+    letter-spacing: 0.005em;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle organic film-grain overlay for camera darkroom depth */
+.darkroom-surface {
+  background-color: #0f0e11;
+  background-image:
+    radial-gradient(ellipse at 25% 20%, rgba(229, 169, 60, 0.065), transparent 55%),
+    radial-gradient(ellipse at 80% 75%, rgba(255, 255, 255, 0.03), transparent 50%),
+    linear-gradient(180deg, #0b0b0d 0%, #121114 48%, #0d0c0f 100%);
+}
+
+.cosmic-canvas {
+  background-color: #09090b;
+  background-image:
+    radial-gradient(ellipse at 50% 50%, rgba(229, 169, 60, 0.075) 0%, rgba(229, 169, 60, 0.015) 38%, transparent 72%),
+    radial-gradient(circle at 86% 50%, rgba(242, 193, 90, 0.11) 0%, transparent 32%),
+    radial-gradient(circle at 14% 25%, rgba(255, 255, 255, 0.025) 0%, transparent 28%);
+}
+
+/* Custom sleek desktop scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #0d0d10;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(244, 241, 234, 0.16);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(229, 169, 60, 0.45);
+}
+
+/* Leatherette texture for analog film camera body */
+.camera-leatherette {
+  background-color: #161518;
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 0),
+    radial-gradient(rgba(0, 0, 0, 0.55) 1px, transparent 0);
+  background-size: 6px 6px;
+  background-position: 0 0, 3px 3px;
+}
+
+.camera-brushed-metal {
+  background: linear-gradient(
+    180deg,
+    #3a3836 0%,
+    #282625 22%,
+    #1f1d1c 58%,
+    #2d2b29 100%
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
