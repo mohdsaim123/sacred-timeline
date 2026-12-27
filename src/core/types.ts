@@ -84,9 +84,13 @@ export interface GoalNode {
   updatedAt: string;
 }
 
+export type TvaCharacterId = 'loki' | 'mobius' | 'he-who-remains' | 'sylvie' | 'ravonna';
+
 export interface AvatarConfig {
   mode: 'photo' | '3d-preset' | '3d-glb';
   name: string;
+  characterId?: TvaCharacterId; // Built-in low-poly 3D timeline figure (default: 'loki')
+  timelineMessage?: string; // Custom message shown above the future Sacred Timeline
   mediaKey?: string;
   presetId?: ThreePresetId;
 }

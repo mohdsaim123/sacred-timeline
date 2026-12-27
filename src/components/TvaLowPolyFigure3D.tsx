@@ -1,7 +1,14 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 
-export type LowPolyCharacterId = 'loki-timeline' | 'loki-theater' | 'mobius-theater';
+export type LowPolyCharacterId =
+  | 'loki-timeline'
+  | 'mobius-timeline'
+  | 'he-who-remains-timeline'
+  | 'sylvie-timeline'
+  | 'ravonna-timeline'
+  | 'loki-theater'
+  | 'mobius-theater';
 
 interface TvaLowPolyFigure3DProps {
   character: LowPolyCharacterId;
@@ -194,22 +201,38 @@ function buildLowPolyCharacter(character: LowPolyCharacterId, seated = false): {
   const bootMat = makeFlatMat(0x1b1715, { roughness: 0.55 });
 
   let halo: THREE.Mesh | undefined;
-  const isSeatedLoki = character === 'loki-timeline' && seated;
+  const isTimelineChar = character.endsWith('-timeline');
+  const isSeatedChar = isTimelineChar && seated;
 
-  if (isSeatedLoki) {
+  if (isSeatedChar) {
     const built = buildLokiThrone(goldMat);
     root.add(built.throne);
     halo = built.halo;
   } else {
     // Hexagonal faceted collector plinth
-    const plinthColor = character === 'mobius-theater' ? 0x2a1f18 : 0x13261d;
+    const plinthColor =
+      character === 'he-who-remains-timeline'
+        ? 0x261533
+        : character === 'ravonna-timeline'
+        ? 0x241d18
+        : character === 'mobius-theater' || character === 'mobius-timeline'
+        ? 0x2a1f18
+        : 0x13261d;
+    const ringColor =
+      character === 'he-who-remains-timeline'
+        ? 0xb87cff
+        : character === 'ravonna-timeline'
+        ? 0xef7835
+        : character === 'mobius-theater' || character === 'mobius-timeline'
+        ? 0xf2b949
+        : 0x3ed486;
     const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.86, 0.16, 6), makeFlatMat(plinthColor, { metalness: 0.25 }));
     plinth.position.y = -1.2;
     root.add(plinth);
 
     const edgeRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.76, 0.03, 4, 6),
-      new THREE.MeshBasicMaterial({ color: character === 'mobius-theater' ? 0xf2b949 : 0x3ed486 })
+      new THREE.MeshBasicMaterial({ color: ringColor })
     );
     edgeRing.rotation.x = Math.PI / 2;
     edgeRing.position.y = -1.12;
@@ -217,16 +240,24 @@ function buildLowPolyCharacter(character: LowPolyCharacterId, seated = false): {
   }
 
   // Faceted geometric head (Icosahedron detail=1 with flatShading looks ultra crisp)
-  const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 0), skinMat);
+  const charSkinMat =
+    character === 'he-who-remains-timeline'
+      ? makeFlatMat(0x7c4f33, { roughness: 0.68 })
+      : character === 'ravonna-timeline'
+      ? makeFlatMat(0x9a6544, { roughness: 0.68 })
+      : skinMat;
+  const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 0), charSkinMat);
   headMesh.scale.set(1.04, 0.96, 0.96);
   head.add(headMesh);
-  head.position.set(0, isSeatedLoki ? 0.46 : 0.34, isSeatedLoki ? 0.04 : 0);
+  head.position.set(0, isSeatedChar ? 0.46 : 0.34, isSeatedChar ? 0.04 : 0);
 
   let waveArm: THREE.Group | undefined;
   let rightArmGroup: THREE.Group | undefined;
   let leftBoot: THREE.Mesh | undefined;
   let rightBoot: THREE.Mesh | undefined;
   let spark: THREE.Mesh | undefined;
+
+  const isSeatedLoki = isSeatedChar;
 
   if (character === 'loki-timeline' || character === 'loki-theater') {
     const isTimeline = character === 'loki-timeline';
@@ -341,40 +372,289 @@ function buildLowPolyCharacter(character: LowPolyCharacterId, seated = false): {
     smirk.position.set(0.02, -0.18, 0.56);
     smirk.rotation.z = 0.1;
     head.add(smirk);
+  } else if (character === 'he-who-remains-timeline') {
+    // Low-poly He Who Remains: deep royal plum/purple cloak, gold collar, curly hair, beard, golden Citadel orb
+    const robeMat = makeFlatMat(0x4b2868, { roughness: 0.62 });
+    const cloakMat = makeFlatMat(0x2f1845, { roughness: 0.7 });
+    const hairMat = makeFlatMat(0x161215, { roughness: 0.55 });
+    const beardMat = makeFlatMat(0x241c1a, { roughness: 0.68 });
+    const torsoY = isSeatedChar ? -0.34 : -0.56;
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.58, isSeatedChar ? 0.72 : 0.94, 6), robeMat);
+    torso.position.y = torsoY;
+    root.add(torso);
+
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.48, 0.34, 0.2, 6), goldMat);
+    collar.position.set(0, isSeatedChar ? -0.02 : -0.14, 0);
+    root.add(collar);
+
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.11, isSeatedChar ? 0.66 : 0.84, 0.08), goldMat);
+    belt.position.set(0, torsoY, 0.45);
+    root.add(belt);
+
+    if (!isSeatedChar) {
+      const cape = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.24, 4), cloakMat);
+      cape.position.set(0, -0.64, -0.32);
+      cape.scale.set(1.12, 1, 0.28);
+      cape.rotation.x = 0.2;
+      root.add(cape);
+    }
+
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.36), bootMat);
+      boot.position.set(side * 0.22, isSeatedChar ? -0.94 : -1.04, isSeatedChar ? 0.48 : 0.08);
+      root.add(boot);
+      if (side === -1) leftBoot = boot;
+      else rightBoot = boot;
+    }
+
+    waveArm = new THREE.Group();
+    waveArm.position.set(-0.46, -0.28, 0.02);
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), robeMat);
+    lArm.position.set(-0.14, isSeatedChar ? 0.04 : -0.12, 0.08);
+    lArm.rotation.z = -0.58;
+    waveArm.add(lArm);
+    const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), charSkinMat);
+    lHand.position.set(-0.26, isSeatedChar ? 0.14 : -0.26, 0.14);
+    waveArm.add(lHand);
+    spark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.14, 0),
+      new THREE.MeshBasicMaterial({ color: 0xf8d47b })
+    );
+    spark.position.set(-0.28, isSeatedChar ? 0.32 : -0.02, 0.18);
+    waveArm.add(spark);
+    root.add(waveArm);
+
+    rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(0.46, -0.28, 0.02);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), robeMat);
+    rArm.position.set(0.12, -0.16, 0.04);
+    rArm.rotation.z = 0.38;
+    rightArmGroup.add(rArm);
+    const rHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), charSkinMat);
+    rHand.position.set(0.2, -0.38, 0.08);
+    rightArmGroup.add(rHand);
+    root.add(rightArmGroup);
+
+    // Curly crown hair
+    const topHair = new THREE.Mesh(new THREE.DodecahedronGeometry(0.64, 0), hairMat);
+    topHair.position.set(0, 0.24, -0.04);
+    topHair.scale.set(1.06, 0.88, 1.06);
+    head.add(topHair);
+    for (let i = -2; i <= 2; i++) {
+      const curl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), hairMat);
+      curl.position.set(i * 0.2, 0.54 - Math.abs(i) * 0.06, 0.16 - Math.abs(i) * 0.04);
+      head.add(curl);
+    }
+    // Neat beard & mustache
+    const beard = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.12), beardMat);
+    beard.position.set(0, -0.36, 0.46);
+    head.add(beard);
+    addLowPolyEyes(head, 0.04, 0.54, 0.2, 0x1e1410);
+    const grin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.036, 0.04), makeFlatMat(0xf4ece0));
+    grin.position.set(0, -0.2, 0.56);
+    head.add(grin);
+  } else if (character === 'sylvie-timeline') {
+    // Low-poly Sylvie: dark olive-leather tunic, blonde bob hair, broken golden left horn, emerald spark
+    const tunicMat = makeFlatMat(0x2d352e, { roughness: 0.65 });
+    const leatherMat = makeFlatMat(0x1b1e1c, { roughness: 0.55 });
+    const blondeMat = makeFlatMat(0xdfc07a, { roughness: 0.52 });
+    const torsoY = isSeatedChar ? -0.34 : -0.56;
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.54, isSeatedChar ? 0.72 : 0.9, 6), tunicMat);
+    torso.position.y = torsoY;
+    root.add(torso);
+
+    const shoulderTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.31, 0.16, 6), leatherMat);
+    shoulderTrim.position.set(0, isSeatedChar ? -0.02 : -0.14, 0);
+    root.add(shoulderTrim);
+
+    const clasp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.08), goldMat);
+    clasp.position.set(0, isSeatedChar ? -0.14 : -0.3, 0.42);
+    root.add(clasp);
+
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.27, 0.34), bootMat);
+      boot.position.set(side * 0.21, isSeatedChar ? -0.94 : -1.04, isSeatedChar ? 0.48 : 0.08);
+      root.add(boot);
+      if (side === -1) leftBoot = boot;
+      else rightBoot = boot;
+    }
+
+    waveArm = new THREE.Group();
+    waveArm.position.set(-0.44, -0.28, 0.02);
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.46, 5), tunicMat);
+    lArm.position.set(-0.14, isSeatedChar ? 0.04 : -0.12, 0.04);
+    lArm.rotation.z = -0.68;
+    waveArm.add(lArm);
+    const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), charSkinMat);
+    lHand.position.set(-0.28, isSeatedChar ? 0.16 : -0.26, 0.08);
+    waveArm.add(lHand);
+    spark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.13, 0),
+      new THREE.MeshBasicMaterial({ color: 0x3ed486 })
+    );
+    spark.position.set(-0.34, isSeatedChar ? 0.36 : -0.02, 0.12);
+    waveArm.add(spark);
+    root.add(waveArm);
+
+    rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(0.44, -0.28, 0.02);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.46, 5), tunicMat);
+    rArm.position.set(0.12, -0.16, 0.04);
+    rArm.rotation.z = 0.36;
+    rightArmGroup.add(rArm);
+    const rHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), charSkinMat);
+    rHand.position.set(0.2, -0.38, 0.08);
+    rightArmGroup.add(rHand);
+    root.add(rightArmGroup);
+
+    // Blonde bob hair
+    const topHair = new THREE.Mesh(new THREE.DodecahedronGeometry(0.64, 0), blondeMat);
+    topHair.position.set(0, 0.2, -0.06);
+    topHair.scale.set(1.06, 0.9, 1.06);
+    head.add(topHair);
+    for (const side of [-1, 1]) {
+      const bob = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.62, 0.36), blondeMat);
+      bob.position.set(side * 0.56, -0.08, -0.02);
+      bob.rotation.z = side * 0.1;
+      head.add(bob);
+    }
+
+    // Iconic broken golden horn crown (left horn snapped short!)
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.56, 0.56, 0.08, 6, 1, true, -Math.PI * 0.45, Math.PI * 0.9),
+      goldMat
+    );
+    band.position.set(0, 0.28, 0.08);
+    head.add(band);
+
+    // Right intact curved horn
+    const rHorn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.52, 5), goldMat);
+    rHorn.position.set(0.28, 0.56, 0.44);
+    rHorn.rotation.set(0.18, 0, -0.34);
+    head.add(rHorn);
+    // Left broken stub horn
+    const lHorn = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.24, 5), goldMat);
+    lHorn.position.set(-0.28, 0.44, 0.44);
+    lHorn.rotation.set(0.18, 0, 0.32);
+    head.add(lHorn);
+
+    addLowPolyEyes(head, 0.02, 0.54, 0.2, 0x162b21);
+    const smirk = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.036, 0.04), makeFlatMat(0x5c382a));
+    smirk.position.set(0, -0.18, 0.56);
+    head.add(smirk);
+  } else if (character === 'ravonna-timeline') {
+    // Low-poly Ravonna Renslayer: sharp charcoal TVA Judge coat, amber-gold lapels, dark hair, glowing Time Stick baton
+    const suitMat = makeFlatMat(0x262121, { roughness: 0.58 });
+    const hairMat = makeFlatMat(0x1b1414, { roughness: 0.48 });
+    const torsoY = isSeatedChar ? -0.34 : -0.56;
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.56, isSeatedChar ? 0.72 : 0.92, 6), suitMat);
+    torso.position.y = torsoY;
+    root.add(torso);
+
+    const lapel = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.31, 0.16, 6), orangeMat);
+    lapel.position.set(0, isSeatedChar ? -0.02 : -0.14, 0);
+    root.add(lapel);
+
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.06), goldMat);
+    badge.position.set(0.22, isSeatedChar ? -0.2 : -0.36, 0.42);
+    root.add(badge);
+
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.27, 0.34), bootMat);
+      boot.position.set(side * 0.21, isSeatedChar ? -0.94 : -1.04, isSeatedChar ? 0.48 : 0.08);
+      root.add(boot);
+      if (side === -1) leftBoot = boot;
+      else rightBoot = boot;
+    }
+
+    waveArm = new THREE.Group();
+    waveArm.position.set(-0.44, -0.28, 0.02);
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.46, 5), suitMat);
+    lArm.position.set(-0.12, -0.14, 0.04);
+    lArm.rotation.z = -0.38;
+    waveArm.add(lArm);
+    const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.105, 0), charSkinMat);
+    lHand.position.set(-0.2, -0.36, 0.08);
+    waveArm.add(lHand);
+    root.add(waveArm);
+
+    // Right arm holding glowing orange-amber TVA Time Stick baton
+    rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(0.44, -0.28, 0.02);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.46, 5), suitMat);
+    rArm.position.set(0.14, -0.12, 0.08);
+    rArm.rotation.set(-0.4, 0, 0.34);
+    rightArmGroup.add(rArm);
+    const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.85, 6), makeFlatMat(0x3a322e, { metalness: 0.5 }));
+    baton.position.set(0.28, 0.14, 0.22);
+    baton.rotation.z = -0.22;
+    rightArmGroup.add(baton);
+    spark = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.11, 0),
+      new THREE.MeshBasicMaterial({ color: 0xef7835 })
+    );
+    spark.position.set(0.37, 0.56, 0.22);
+    rightArmGroup.add(spark);
+    root.add(rightArmGroup);
+
+    // Sculpted dark wavy hair
+    const topHair = new THREE.Mesh(new THREE.DodecahedronGeometry(0.64, 0), hairMat);
+    topHair.position.set(0, 0.22, -0.06);
+    topHair.scale.set(1.06, 0.9, 1.06);
+    head.add(topHair);
+    for (const side of [-1, 1]) {
+      const wave = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.66, 0.36), hairMat);
+      wave.position.set(side * 0.56, -0.08, -0.04);
+      head.add(wave);
+    }
+
+    addLowPolyEyes(head, 0.02, 0.54, 0.2, 0x241814);
+    const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.036, 0.04), makeFlatMat(0x5c342a));
+    mouth.position.set(0, -0.18, 0.56);
+    head.add(mouth);
   } else {
-    // Low-poly Mobius
+    // Low-poly Mobius (both timeline & Time Theater)
     const tweedMat = makeFlatMat(0x5a3b27, { roughness: 0.78 });
     const shirtMat = makeFlatMat(0xebe2d3, { roughness: 0.7 });
     const tieMat = makeFlatMat(0xd9a134, { roughness: 0.48, metalness: 0.12 });
     const hairMat = makeFlatMat(0xc4c1bc, { roughness: 0.52 });
     const stacheMat = makeFlatMat(0x9e9892, { roughness: 0.65 });
+    const torsoY = isSeatedChar ? -0.34 : -0.56;
 
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.92, 6), tweedMat);
-    torso.position.y = -0.56;
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, isSeatedChar ? 0.72 : 0.92, 6), tweedMat);
+    torso.position.y = torsoY;
     root.add(torso);
 
     const shirt = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 3), shirtMat);
     shirt.rotation.x = Math.PI;
-    shirt.position.set(0, -0.32, 0.42);
+    shirt.position.set(0, isSeatedChar ? -0.14 : -0.32, 0.42);
     root.add(shirt);
 
-    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.52, 0.06), tieMat);
-    tie.position.set(0, -0.44, 0.46);
+    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.09, isSeatedChar ? 0.42 : 0.52, 0.06), tieMat);
+    tie.position.set(0, isSeatedChar ? -0.26 : -0.44, 0.46);
     root.add(tie);
 
     for (const side of [-1, 1]) {
       const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.34), bootMat);
-      boot.position.set(side * 0.21, -1.04, 0.08);
+      boot.position.set(side * 0.21, isSeatedChar ? -0.94 : -1.04, isSeatedChar ? 0.48 : 0.08);
       root.add(boot);
+      if (side === -1) leftBoot = boot;
+      else rightBoot = boot;
     }
 
+    rightArmGroup = new THREE.Group();
+    rightArmGroup.position.set(-0.46, -0.28, 0.02);
     const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), tweedMat);
-    lArm.position.set(-0.56, -0.44, 0.06);
+    lArm.position.set(-0.1, -0.16, 0.04);
     lArm.rotation.z = -0.38;
-    root.add(lArm);
+    rightArmGroup.add(lArm);
     const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), skinMat);
-    lHand.position.set(-0.64, -0.66, 0.1);
-    root.add(lHand);
+    lHand.position.set(-0.18, -0.38, 0.08);
+    rightArmGroup.add(lHand);
+    root.add(rightArmGroup);
 
     // Right arm holding faceted glowing amber TemPad
     waveArm = new THREE.Group();
@@ -489,7 +769,15 @@ export const TvaLowPolyFigure3D: React.FC<TvaLowPolyFigure3DProps> = ({
     rimLight.position.set(-3.0, 2.4, -2.5);
     scene.add(rimLight);
 
-    const accentLight = new THREE.PointLight(character === 'mobius-theater' ? 0xf2a13b : 0x3ed486, 1.5, 8);
+    const accentLight = new THREE.PointLight(
+      character === 'he-who-remains-timeline'
+        ? 0xb87cff
+        : character === 'ravonna-timeline' || character === 'mobius-theater' || character === 'mobius-timeline'
+        ? 0xf2a13b
+        : 0x3ed486,
+      1.5,
+      8
+    );
     accentLight.position.set(character === 'mobius-theater' ? 1.5 : -1.5, -0.6, 2.0);
     scene.add(accentLight);
 

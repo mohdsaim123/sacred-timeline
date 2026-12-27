@@ -1,14 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { TvaLowPolyFigure3D } from './TvaLowPolyFigure3D';
+import { TvaLowPolyFigure3D, LowPolyCharacterId } from './TvaLowPolyFigure3D';
+import { TvaCharacterId } from '../core/types';
+
+const CHARACTER_MAP: Record<TvaCharacterId, LowPolyCharacterId> = {
+  loki: 'loki-timeline',
+  mobius: 'mobius-timeline',
+  'he-who-remains': 'he-who-remains-timeline',
+  sylvie: 'sylvie-timeline',
+  ravonna: 'ravonna-timeline',
+};
 
 interface MiniLokiFigureProps {
   /** Incremented whenever a tiny milestone unlocks to trigger a happy reaction */
   celebrationSeq: number;
   size?: number;
-  /** True when all remaining goals are complete and Loki sits on his throne at the Purpose */
+  /** Chosen miniature TVA character on the Sacred Timeline (default: 'loki') */
+  characterId?: TvaCharacterId;
+  /** True when all remaining goals are complete and the character sits on the throne at the Purpose */
   seated?: boolean;
-  /** True while Loki walks from one timeline node to another */
+  /** True while walking from one timeline node to another */
   walking?: boolean;
   /** +1 facing right, -1 facing left while walking */
   facingDir?: 1 | -1;
@@ -17,12 +28,13 @@ interface MiniLokiFigureProps {
 }
 
 /**
- * Option A: Stylized low-poly 3D Loki standing directly above "Where I Stand Now",
- * walking smoothly between nodes, and dramatically ascending to his throne at the Purpose.
+ * Option A: Stylized low-poly 3D TVA character standing directly above "Where I Stand Now",
+ * walking smoothly between nodes, and dramatically ascending to the throne at the Purpose.
  */
 export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
   celebrationSeq,
   size = 58,
+  characterId = 'loki',
   seated = false,
   walking = false,
   facingDir = 1,
@@ -164,7 +176,7 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
         transition={{ duration: conjuring ? 1.1 : 0.78, ease: 'easeOut' }}
       >
         <TvaLowPolyFigure3D
-          character="loki-timeline"
+          character={CHARACTER_MAP[characterId] || 'loki-timeline'}
           width={renderWidth}
           height={renderHeight}
           celebrating={reacting}
@@ -174,10 +186,10 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
           conjuring={conjuring}
           ariaLabel={
             seated
-              ? 'Miniature low-poly 3D Loki seated on his throne at the Purpose'
+              ? `Miniature low-poly 3D ${characterId} seated on the throne at the Purpose`
               : walking
-              ? 'Miniature low-poly 3D Loki walking along the Sacred Timeline'
-              : 'Miniature low-poly 3D Loki'
+              ? `Miniature low-poly 3D ${characterId} walking along the Sacred Timeline`
+              : `Miniature low-poly 3D ${characterId}`
           }
         />
       </motion.div>

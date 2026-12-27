@@ -693,7 +693,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
               fontFamily="IBM Plex Mono, monospace"
             >
               {hasPurpose
-                ? `Future Roadmap · ${zoomTierLabel}`
+                ? avatar.timelineMessage?.trim() || 'For All Time. Always.'
                 : 'Future Timeline Unwritten'}
             </text>
 
@@ -865,6 +865,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           >
             <MiniLokiFigure
               celebrationSeq={celebrationSeq}
+              characterId={avatar.characterId || 'loki'}
               size={coronationPhase === 'enthroned' || coronationPhase === 'conjuring' ? 66 : 58}
               seated={coronationPhase === 'enthroned'}
               walking={lokiWalking}
