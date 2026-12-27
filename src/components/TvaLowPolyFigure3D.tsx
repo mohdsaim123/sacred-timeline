@@ -1,0 +1,437 @@
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+
+export type LowPolyCharacterId = 'loki-timeline' | 'loki-theater' | 'mobius-theater';
+
+interface TvaLowPolyFigure3DProps {
+  character: LowPolyCharacterId;
+  width: number;
+  height: number;
+  celebrating?: boolean;
+  isWatching?: boolean;
+  pulseKey?: number;
+  ariaLabel: string;
+}
+
+function makeFlatMat(
+  color: number,
+  options?: { roughness?: number; metalness?: number; emissive?: number; emissiveIntensity?: number }
+) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    flatShading: true,
+    roughness: options?.roughness ?? 0.62,
+    metalness: options?.metalness ?? 0.08,
+    emissive: options?.emissive ?? 0x000000,
+    emissiveIntensity: options?.emissiveIntensity ?? 0,
+  });
+}
+
+function addLowPolyEyes(head: THREE.Group, eyeY = 0.02, eyeZ = 0.56, spread = 0.21, eyeColor = 0x16241d) {
+  const eyeMat = new THREE.MeshBasicMaterial({ color: eyeColor });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), eyeMat);
+    eye.position.set(side * spread, eyeY, eyeZ);
+    eye.scale.set(1, 1.15, 0.55);
+    head.add(eye);
+
+    const glint = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.036, 0.02), glintMat);
+    glint.position.set(side * spread + side * 0.025, eyeY + 0.035, eyeZ + 0.042);
+    head.add(glint);
+  }
+}
+
+function buildLowPolyHorns(goldMat: THREE.Material, scale = 1): THREE.Group {
+  const horns = new THREE.Group();
+  // Crisp angular headband
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.09, 6, 1, true, -Math.PI * 0.45, Math.PI * 0.9), goldMat);
+  band.position.set(0, 0.28, 0.08);
+  horns.add(band);
+
+  for (const side of [-1, 1]) {
+    const lower = new THREE.Mesh(new THREE.ConeGeometry(0.11 * scale, 0.52 * scale, 5), goldMat);
+    lower.position.set(side * 0.26, 0.54, 0.46);
+    lower.rotation.set(0.2, 0, side * -0.32);
+    horns.add(lower);
+
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.072 * scale, 0.42 * scale, 4), goldMat);
+    tip.position.set(side * 0.44, 0.88, 0.34);
+    tip.rotation.set(-0.35, 0, side * -0.52);
+    horns.add(tip);
+  }
+  return horns;
+}
+
+function buildLowPolyLokiHair(hairMat: THREE.Material): THREE.Group {
+  const hair = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.DodecahedronGeometry(0.64, 0), hairMat);
+  top.position.set(0, 0.22, -0.06);
+  top.scale.set(1.02, 0.92, 1.05);
+  hair.add(top);
+
+  // Sharp swept-back shards
+  for (let i = -2; i <= 2; i++) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.56, 4), hairMat);
+    spike.position.set(i * 0.19, 0.56 - Math.abs(i) * 0.05, -0.14);
+    spike.rotation.set(-0.92, 0, i * -0.18);
+    hair.add(spike);
+  }
+
+  for (const side of [-1, 1]) {
+    const sideShard = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.58, 0.28), hairMat);
+    sideShard.position.set(side * 0.56, -0.06, -0.02);
+    sideShard.rotation.z = side * 0.14;
+    hair.add(sideShard);
+  }
+  return hair;
+}
+
+function buildLowPolyMobiusHair(hairMat: THREE.Material): THREE.Group {
+  const hair = new THREE.Group();
+  const top = new THREE.Mesh(new THREE.DodecahedronGeometry(0.62, 0), hairMat);
+  top.position.set(0, 0.22, -0.06);
+  top.scale.set(1.02, 0.82, 1.02);
+  hair.add(top);
+
+  const crest = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.26, 0.52), hairMat);
+  crest.position.set(0, 0.54, 0.14);
+  crest.rotation.x = 0.22;
+  hair.add(crest);
+
+  for (const side of [-1, 1]) {
+    const sideBlock = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.36, 0.42), hairMat);
+    sideBlock.position.set(side * 0.52, 0.16, 0.02);
+    hair.add(sideBlock);
+  }
+  return hair;
+}
+
+function buildLowPolyCharacter(character: LowPolyCharacterId): {
+  root: THREE.Group;
+  head: THREE.Group;
+  waveArm?: THREE.Group;
+  spark?: THREE.Mesh;
+} {
+  const root = new THREE.Group();
+  const head = new THREE.Group();
+
+  const skinMat = makeFlatMat(0xf0c9ae, { roughness: 0.68 });
+  const goldMat = makeFlatMat(0xf2b949, { roughness: 0.24, metalness: 0.88 });
+  const orangeMat = makeFlatMat(0xef7835, { roughness: 0.42, emissive: 0x6b2805, emissiveIntensity: 0.25 });
+  const bootMat = makeFlatMat(0x1b1715, { roughness: 0.55 });
+
+  // Hexagonal faceted collector plinth
+  const plinthColor = character === 'mobius-theater' ? 0x2a1f18 : 0x13261d;
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.86, 0.16, 6), makeFlatMat(plinthColor, { metalness: 0.25 }));
+  plinth.position.y = -1.2;
+  root.add(plinth);
+
+  const edgeRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.76, 0.03, 4, 6),
+    new THREE.MeshBasicMaterial({ color: character === 'mobius-theater' ? 0xf2b949 : 0x3ed486 })
+  );
+  edgeRing.rotation.x = Math.PI / 2;
+  edgeRing.position.y = -1.12;
+  root.add(edgeRing);
+
+  // Faceted geometric head (Icosahedron detail=1 with flatShading looks ultra crisp)
+  const headMesh = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 0), skinMat);
+  headMesh.scale.set(1.04, 0.96, 0.96);
+  head.add(headMesh);
+  head.position.set(0, 0.34, 0);
+
+  let waveArm: THREE.Group | undefined;
+  let spark: THREE.Mesh | undefined;
+
+  if (character === 'loki-timeline' || character === 'loki-theater') {
+    const isTimeline = character === 'loki-timeline';
+    const coatMat = makeFlatMat(isTimeline ? 0x1d7a4c : 0x8c7a62, { roughness: 0.62 });
+    const capeMat = makeFlatMat(isTimeline ? 0x114f31 : 0x5f5140, { roughness: 0.72 });
+    const hairMat = makeFlatMat(0x161419, { roughness: 0.38, metalness: 0.18 });
+
+    // Angular 6-sided faceted coat torso
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.56, 0.92, 6), coatMat);
+    torso.position.y = -0.56;
+    root.add(torso);
+
+    // Shoulder pads / crisp collar triangles
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.32, 0.18, 6), isTimeline ? goldMat : orangeMat);
+    collar.position.set(0, -0.14, 0);
+    root.add(collar);
+
+    // Center trim bar
+    const trim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.09, 0.86, 0.08),
+      isTimeline ? goldMat : makeFlatMat(0x2eb872)
+    );
+    trim.position.set(0, -0.56, 0.44);
+    root.add(trim);
+
+    // Orange TVA badge
+    const badge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.06), orangeMat);
+    badge.position.set(0.24, -0.36, 0.42);
+    root.add(badge);
+
+    // Faceted cape (timeline)
+    if (isTimeline) {
+      const cape = new THREE.Mesh(new THREE.ConeGeometry(0.76, 1.24, 4), capeMat);
+      cape.position.set(0, -0.64, -0.32);
+      cape.scale.set(1.1, 1, 0.28);
+      cape.rotation.x = 0.22;
+      root.add(cape);
+    }
+
+    // Blocky boots
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.34), bootMat);
+      boot.position.set(side * 0.21, -1.04, 0.08);
+      root.add(boot);
+    }
+
+    // Waving geometric left arm
+    waveArm = new THREE.Group();
+    waveArm.position.set(-0.44, -0.28, 0.02);
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), coatMat);
+    lArm.position.set(-0.16, isTimeline ? 0.04 : -0.16, 0);
+    lArm.rotation.z = isTimeline ? -1.05 : -0.38;
+    waveArm.add(lArm);
+    const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), skinMat);
+    lHand.position.set(isTimeline ? -0.38 : -0.24, isTimeline ? 0.18 : -0.38, 0.04);
+    waveArm.add(lHand);
+    root.add(waveArm);
+
+    // Right arm
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), coatMat);
+    rArm.position.set(0.56, -0.44, 0.06);
+    rArm.rotation.z = 0.38;
+    root.add(rArm);
+    const rHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), skinMat);
+    rHand.position.set(0.64, -0.66, 0.1);
+    root.add(rHand);
+
+    head.add(buildLowPolyLokiHair(hairMat));
+    head.add(buildLowPolyHorns(goldMat, isTimeline ? 1 : 0.65));
+    addLowPolyEyes(head, 0.02, 0.54, 0.2, 0x162b21);
+
+    // Crisp angular smile bar
+    const smirk = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.036, 0.04), makeFlatMat(0x5c382a));
+    smirk.position.set(0.02, -0.18, 0.56);
+    smirk.rotation.z = 0.1;
+    head.add(smirk);
+
+    // Floating rotating emerald diamond crystal (timeline Loki)
+    if (isTimeline) {
+      spark = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.14, 0),
+        new THREE.MeshBasicMaterial({ color: 0x3ed486 })
+      );
+      spark.position.set(-0.46, 0.42, 0.12);
+      waveArm.add(spark);
+    }
+  } else {
+    // Low-poly Mobius
+    const tweedMat = makeFlatMat(0x5a3b27, { roughness: 0.78 });
+    const shirtMat = makeFlatMat(0xebe2d3, { roughness: 0.7 });
+    const tieMat = makeFlatMat(0xd9a134, { roughness: 0.48, metalness: 0.12 });
+    const hairMat = makeFlatMat(0xc4c1bc, { roughness: 0.52 });
+    const stacheMat = makeFlatMat(0x9e9892, { roughness: 0.65 });
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.58, 0.92, 6), tweedMat);
+    torso.position.y = -0.56;
+    root.add(torso);
+
+    const shirt = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 3), shirtMat);
+    shirt.rotation.x = Math.PI;
+    shirt.position.set(0, -0.32, 0.42);
+    root.add(shirt);
+
+    const tie = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.52, 0.06), tieMat);
+    tie.position.set(0, -0.44, 0.46);
+    root.add(tie);
+
+    for (const side of [-1, 1]) {
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.28, 0.34), bootMat);
+      boot.position.set(side * 0.21, -1.04, 0.08);
+      root.add(boot);
+    }
+
+    const lArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), tweedMat);
+    lArm.position.set(-0.56, -0.44, 0.06);
+    lArm.rotation.z = -0.38;
+    root.add(lArm);
+    const lHand = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), skinMat);
+    lHand.position.set(-0.64, -0.66, 0.1);
+    root.add(lHand);
+
+    // Right arm holding faceted glowing amber TemPad
+    waveArm = new THREE.Group();
+    waveArm.position.set(0.46, -0.34, 0.06);
+    const rArm = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.46, 5), tweedMat);
+    rArm.position.set(0.14, -0.14, 0.14);
+    rArm.rotation.set(-0.65, 0, 0.32);
+    waveArm.add(rArm);
+
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.42, 0.06), makeFlatMat(0x28211d, { metalness: 0.4 }));
+    pad.position.set(0.26, -0.06, 0.4);
+    pad.rotation.set(-0.4, -0.18, 0);
+    waveArm.add(pad);
+
+    spark = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, 0.32, 0.02),
+      new THREE.MeshBasicMaterial({ color: 0xf2a13b })
+    );
+    spark.position.set(0.26, -0.06, 0.43);
+    spark.rotation.set(-0.4, -0.18, 0);
+    waveArm.add(spark);
+    root.add(waveArm);
+
+    head.add(buildLowPolyMobiusHair(hairMat));
+    addLowPolyEyes(head, 0.04, 0.54, 0.2, 0x261c16);
+
+    // Geometric handlebar mustache
+    const mustache = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.08), stacheMat);
+    mustache.position.set(0, -0.12, 0.57);
+    head.add(mustache);
+
+    const grin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.036, 0.04), makeFlatMat(0x5c3a2d));
+    grin.position.set(0, -0.23, 0.56);
+    head.add(grin);
+  }
+
+  root.add(head);
+  return { root, head, waveArm, spark };
+}
+
+export const TvaLowPolyFigure3D: React.FC<TvaLowPolyFigure3DProps> = ({
+  character,
+  width,
+  height,
+  celebrating = false,
+  isWatching = false,
+  pulseKey = 0,
+  ariaLabel,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef({ celebrating, isWatching, pulseTime: 0 });
+
+  useEffect(() => {
+    stateRef.current.celebrating = celebrating;
+  }, [celebrating]);
+
+  useEffect(() => {
+    stateRef.current.isWatching = isWatching;
+  }, [isWatching]);
+
+  useEffect(() => {
+    if (pulseKey > 0) stateRef.current.pulseTime = performance.now();
+  }, [pulseKey]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+    } catch {
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(width, height);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(34, width / height, 0.1, 20);
+    camera.position.set(0, 0.1, 5.2);
+    camera.lookAt(0, -0.18, 0);
+
+    // Crisp directional lighting to emphasize faceted low-poly planes
+    scene.add(new THREE.AmbientLight(0xfff1dc, 0.65));
+    const keyLight = new THREE.DirectionalLight(0xfff4e0, 2.5);
+    keyLight.position.set(3.2, 4.0, 3.2);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xf8b94c, 2.6);
+    rimLight.position.set(-3.0, 2.4, -2.5);
+    scene.add(rimLight);
+
+    const accentLight = new THREE.PointLight(character === 'mobius-theater' ? 0xf2a13b : 0x3ed486, 1.5, 8);
+    accentLight.position.set(character === 'mobius-theater' ? 1.5 : -1.5, -0.6, 2.0);
+    scene.add(accentLight);
+
+    const { root, head, waveArm, spark } = buildLowPolyCharacter(character);
+    scene.add(root);
+
+    const baseYaw =
+      character === 'mobius-theater' ? 0.56 : character === 'loki-theater' ? -0.56 : 0.18;
+    root.rotation.y = baseYaw;
+
+    let rafId = 0;
+    const clock = new THREE.Clock();
+
+    const animate = () => {
+      rafId = requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      const { celebrating: isCeleb, isWatching: watch, pulseTime } = stateRef.current;
+
+      root.position.y = Math.sin(t * 2.2) * 0.045;
+      root.rotation.y = baseYaw + Math.sin(t * 1.0) * 0.14;
+
+      if (isCeleb) {
+        root.position.y += Math.abs(Math.sin(t * 12)) * 0.3;
+        root.rotation.y += Math.sin(t * 10) * 0.4;
+      }
+
+      const targetPitch = watch ? -0.24 : 0;
+      head.rotation.x += (targetPitch - head.rotation.x) * 0.1;
+
+      const sincePulse = pulseTime ? (performance.now() - pulseTime) / 1000 : 99;
+      if (sincePulse < 0.6) {
+        head.rotation.x -= Math.sin((sincePulse / 0.6) * Math.PI) * 0.14;
+      }
+
+      if (waveArm && character === 'loki-timeline') {
+        waveArm.rotation.z = Math.sin(t * (isCeleb ? 12 : 2.8)) * 0.2;
+      }
+
+      if (spark && character === 'loki-timeline') {
+        spark.rotation.y = t * 2.4;
+        spark.rotation.x = t * 1.2;
+      }
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mat = mesh.material;
+          if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+          else mat?.dispose();
+        }
+      });
+      renderer.dispose();
+    };
+  }, [character, width, height]);
+
+  return (
+    <div
+      ref={containerRef}
+      role="img"
+      aria-label={ariaLabel}
+      style={{ width, height }}
+      className="select-none pointer-events-none flex items-center justify-center"
+    />
+  );
+};
