@@ -25,11 +25,14 @@ import { LifeArchiveDrawer } from './components/LifeArchiveDrawer';
 import { AISuggestionsModal } from './components/AISuggestionsModal';
 import { AISettingsModal } from './components/AISettingsModal';
 import { AvatarSettingsModal } from './components/AvatarSettingsModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { StorageSettingsModal } from './components/StorageSettingsModal';
 import { TimeTheaterSection } from './components/TimeTheaterSection';
 import { FilmRollModal } from './components/FilmRollModal';
 import { TvaPruneEffectOverlay } from './components/TvaCharacters';
 import { AIConfig, getProviderMeta, loadAIConfig } from './core/aiConfig';
+import { compressImageIfNeeded } from './core/imageUtils';
+import { isSoundEnabled, playTvaSound, setSoundEnabled } from './core/soundFx';
 
 export default function App() {
   const [database, setDatabase] = useState<LifeDatabase>(() => createSeedDatabase());
@@ -43,6 +46,9 @@ export default function App() {
   const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
   const [aiConfig, setAiConfig] = useState<AIConfig>(() => loadAIConfig());
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [soundOn, setSoundOn] = useState<boolean>(() => isSoundEnabled());
+  const [undoPrune, setUndoPrune] = useState<{ label: string; prevGoals: GoalNode[] } | null>(null);
   const [suggestionsModal, setSuggestionsModal] = useState<{
     mode: 'suggest' | 'merge-orphan';
     orphanId?: string;
@@ -95,11 +101,17 @@ export default function App() {
     });
   }, []);
 
-  // Global Esc shortcut
+  // Global Ctrl+K / Cmd+K Command Palette & Esc shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
       if (e.key !== 'Escape') return;
-      if (selectedGoalId) setSelectedGoalId(null);
+      if (paletteOpen) setPaletteOpen(false);
+      else if (selectedGoalId) setSelectedGoalId(null);
       else if (suggestionsModal) setSuggestionsModal(null);
       else if (filmModal.open) setFilmModal({ open: false, rollId: null });
       else if (archiveOpen) setArchiveOpen(false);
@@ -109,7 +121,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedGoalId, suggestionsModal, filmModal.open, archiveOpen, storageOpen, aiSettingsOpen, avatarOpen]);
+  }, [paletteOpen, selectedGoalId, suggestionsModal, filmModal.open, archiveOpen, storageOpen, aiSettingsOpen, avatarOpen]);
 
   const rankedGoals = useMemo(() => computeGoalRanks(database.goals), [database.goals]);
   const purpose = useMemo(() => database.goals.find((g) => g.isPurpose) ?? null, [database.goals]);
@@ -129,8 +141,9 @@ export default function App() {
   const resolveMedia = useCallback((key: string | undefined) => storageManager.resolveMediaUrl(key), []);
 
   const triggerCelebration = useCallback((milestoneTitle: string) => {
+    playTvaSound('unlock');
     setCelebrationSeq((s) => s + 1);
-    setLastCelebrationText(`Unlocked: "${milestoneTitle}" — Loki moved forward`);
+    setLastCelebrationText(`Unlocked: "${milestoneTitle}" — moved forward`);
     window.setTimeout(() => {
       setLastCelebrationText((curr) => (curr?.includes(milestoneTitle) ? null : curr));
     }, 3200);
@@ -264,9 +277,11 @@ export default function App() {
     setSelectedGoalId(newPurpose.id);
   }, [persistDb]);
 
-  // TVA Prune Branch: removes subgoal + all nested child sub-branches with disintegration effect
+  // TVA Prune Branch: removes subgoal + all nested child sub-branches with disintegration effect & Undo toast
   const handlePruneBranch = useCallback(
     (goalId: string, title: string) => {
+      const snapshot = database.goals;
+      playTvaSound('prune');
       triggerPruneEffect(title, 'branch');
       setSelectedGoalId(null);
       window.setTimeout(() => {
@@ -275,10 +290,27 @@ export default function App() {
           isSampleData: false,
           goals: pruneSubgoalBranch(prev.goals, goalId).remaining,
         }));
+        setUndoPrune({ label: title, prevGoals: snapshot });
+        window.setTimeout(() => {
+          setUndoPrune((curr) => (curr?.label === title ? null : curr));
+        }, 7000);
       }, 280);
     },
-    [persistDb, triggerPruneEffect]
+    [database.goals, persistDb, triggerPruneEffect]
   );
+
+  const handleToggleSound = useCallback(() => {
+    setSoundOn((prev) => {
+      const next = !prev;
+      setSoundEnabled(next);
+      return next;
+    });
+  }, []);
+
+  const saveCompressedMedia = useCallback(async (folder: 'goal_assets' | `film_rolls/${string}`, file: File) => {
+    const prepared = await compressImageIfNeeded(file);
+    return storageManager.saveMedia(folder, prepared.name, prepared);
+  }, []);
 
   // TVA Prune Purpose / Reset Future Timeline: wipes ONLY future goals, keeps 100% of past life archive
   const handleResetFuture = useCallback(() => {
@@ -505,6 +537,7 @@ export default function App() {
           lastCelebrationText={lastCelebrationText}
           resolveMedia={resolveMedia}
           onSelectGoal={(id) => setSelectedGoalId(id)}
+          onToggleMilestone={handleToggleMilestone}
           onAddRootGoal={() => {
             const newId = handleAddGoal(
               purpose?.id || null,
@@ -538,6 +571,27 @@ export default function App() {
         mode={pruneEffect?.mode ?? 'branch'}
       />
 
+      {/* Undo Prune Toast */}
+      <AnimatePresence>
+        {undoPrune && (
+          <div className="fixed bottom-18 left-1/2 -translate-x-1/2 z-[75] flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1a130e]/96 border border-[#ef7835]/60 shadow-2xl text-xs text-[#f4dfd1]">
+            <span>
+              Pruned <strong className="text-[#f8d47b]">{undoPrune.label}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                persistDb((prev) => ({ ...prev, goals: undoPrune.prevGoals }));
+                setUndoPrune(null);
+              }}
+              className="px-2.5 py-1 rounded-md bg-[#d96226] text-[#fff8ef] font-semibold hover:bg-[#ef7835] cursor-pointer"
+            >
+              Undo
+            </button>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Modals & Drawers */}
       <AnimatePresence>
         {selectedGoal && (
@@ -547,7 +601,7 @@ export default function App() {
             purpose={purpose}
             lifeRecords={database.lifeRecords}
             resolveMedia={resolveMedia}
-            onSaveMedia={(file) => storageManager.saveMedia('goal_assets', file.name, file)}
+            onSaveMedia={(file) => saveCompressedMedia('goal_assets', file)}
             onClose={() => setSelectedGoalId(null)}
             onUpdateGoal={handleUpdateGoal}
             onToggleMilestone={handleToggleMilestone}
@@ -570,7 +624,7 @@ export default function App() {
           <LifeArchiveDrawer
             records={database.lifeRecords}
             startingPoint={database.startingPoint}
-            onSaveMedia={(file) => storageManager.saveMedia('goal_assets', file.name, file)}
+            onSaveMedia={(file) => saveCompressedMedia('goal_assets', file)}
             onAddRecords={handleAddLifeRecords}
             onDeleteRecord={handleDeleteLifeRecord}
             onUpdateStartingPoint={handleUpdateStartingPoint}
@@ -594,10 +648,34 @@ export default function App() {
         {avatarOpen && (
           <AvatarSettingsModal
             avatar={database.avatar}
-            resolveMedia={resolveMedia}
-            onSaveMedia={(file) => storageManager.saveMedia('goal_assets', file.name, file)}
             onUpdateAvatar={handleUpdateAvatar}
             onClose={() => setAvatarOpen(false)}
+          />
+        )}
+
+        {paletteOpen && (
+          <CommandPaletteModal
+            goals={rankedGoals}
+            soundOn={soundOn}
+            onToggleSound={handleToggleSound}
+            onSelectGoal={(id) => setSelectedGoalId(id)}
+            onAddGoal={() => {
+              const newId = handleAddGoal(
+                purpose?.id || null,
+                'New Goal Branch',
+                'Define your objective and milestones inside this workspace.',
+                '2027-09-01'
+              );
+              setSelectedGoalId(newId);
+            }}
+            onJumpTimeline={scrollToTimeline}
+            onJumpTheater={scrollToTheater}
+            onOpenArchive={() => setArchiveOpen(true)}
+            onOpenAvatar={() => setAvatarOpen(true)}
+            onOpenStorage={() => setStorageOpen(true)}
+            onOpenAISettings={() => setAiSettingsOpen(true)}
+            onOpenSuggestions={() => setSuggestionsModal({ mode: 'suggest' })}
+            onClose={() => setPaletteOpen(false)}
           />
         )}
 
@@ -627,7 +705,7 @@ export default function App() {
           <FilmRollModal
             roll={editingRoll}
             resolveMedia={resolveMedia}
-            onSaveMedia={(rollId, file) => storageManager.saveMedia(`film_rolls/${rollId}`, file.name, file)}
+            onSaveMedia={(rollId, file) => saveCompressedMedia(`film_rolls/${rollId}`, file)}
             onCreateRoll={handleCreateRoll}
             onUpdateRoll={handleUpdateRoll}
             onDeleteRoll={handleDeleteRoll}

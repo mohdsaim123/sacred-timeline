@@ -11,6 +11,14 @@ const CHARACTER_MAP: Record<TvaCharacterId, LowPolyCharacterId> = {
   ravonna: 'ravonna-timeline',
 };
 
+const CHARACTER_ACCENTS: Record<TvaCharacterId, [string, string]> = {
+  loki: ['#3ed486', '#f8d47b'],
+  mobius: ['#f2b949', '#ffe199'],
+  'he-who-remains': ['#b87cff', '#f8d47b'],
+  sylvie: ['#3ed486', '#e0c078'],
+  ravonna: ['#ef7835', '#f2b949'],
+};
+
 interface MiniLokiFigureProps {
   /** Incremented whenever a tiny milestone unlocks to trigger a happy reaction */
   celebrationSeq: number;
@@ -65,6 +73,7 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
   const renderWidth = Math.round(size * (seated ? 1.62 : 1.32));
   const renderHeight = Math.round(size * (seated ? 1.72 : 1.56));
 
+  const [accentA, accentB] = CHARACTER_ACCENTS[characterId] || CHARACTER_ACCENTS.loki;
   const coronaRays = useMemo(
     () =>
       Array.from({ length: 14 }, (_, i) => {
@@ -72,10 +81,10 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
         return {
           dx: Math.cos(angle) * 78,
           dy: Math.sin(angle) * 78,
-          color: i % 2 === 0 ? '#3ed486' : '#f8d47b',
+          color: i % 2 === 0 ? accentA : accentB,
         };
       }),
-    []
+    [accentA, accentB]
   );
 
   return (
@@ -95,8 +104,8 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
                 transition={{ duration: 0.55, delay: i * 0.14, repeat: Infinity }}
                 className="w-2 h-2 rounded-full"
                 style={{
-                  backgroundColor: i % 2 === 0 ? '#3ed486' : '#f8d47b',
-                  boxShadow: '0 0 10px rgba(62,212,134,0.8)',
+                  backgroundColor: i % 2 === 0 ? accentA : accentB,
+                  boxShadow: `0 0 10px ${accentA}`,
                 }}
               />
             ))}
@@ -113,14 +122,16 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
               animate={{ scale: 3.4, opacity: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 1.15, ease: 'easeOut' }}
-              className="w-16 h-16 rounded-full border-[3px] border-[#3ed486] shadow-[0_0_40px_rgba(62,212,134,0.85)]"
+              className="w-16 h-16 rounded-full border-[3px]"
+              style={{ borderColor: accentA, boxShadow: `0 0 40px ${accentA}` }}
             />
             <motion.div
               initial={{ scale: 0.15, opacity: 0.95 }}
               animate={{ scale: 2.6, opacity: 0 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.95, delay: 0.12, ease: 'easeOut' }}
-              className="absolute inset-0 rounded-full border-2 border-[#f8d47b]"
+              className="absolute inset-0 rounded-full border-2"
+              style={{ borderColor: accentB }}
             />
             {coronaRays.map((r, idx) => (
               <motion.span

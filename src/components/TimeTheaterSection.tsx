@@ -15,6 +15,7 @@ import { FilmRoll } from '../core/types';
 import { MAX_FRAMES_PER_ROLL, formatFrameCounter } from '../core/timelineMath';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
 import { MiniTheaterLoki, MiniTheaterMobius } from './TvaCharacters';
+import { playTvaSound } from '../core/soundFx';
 
 function formatDigicamStamp(isoDate: string): string {
   const d = new Date(isoDate);
@@ -255,6 +256,7 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
       setIsPlaying(false);
       setLoadingRollId(rollId);
       setOrbPhase('opening');
+      playTvaSound('orb');
 
       loadTimersRef.current.forEach((id) => window.clearTimeout(id));
       loadTimersRef.current = [];

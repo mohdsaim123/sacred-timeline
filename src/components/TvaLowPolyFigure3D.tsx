@@ -120,13 +120,13 @@ function buildLowPolyMobiusHair(hairMat: THREE.Material): THREE.Group {
   return hair;
 }
 
-function buildLokiThrone(goldMat: THREE.Material): {
+function buildLokiThrone(goldMat: THREE.Material, haloColor = 0x3ed486, stoneColor = 0x14261d): {
   throne: THREE.Group;
   halo: THREE.Mesh;
 } {
   const throne = new THREE.Group();
-  const stoneMat = makeFlatMat(0x14261d, { roughness: 0.58, metalness: 0.28 });
-  const darkSeatMat = makeFlatMat(0x0d1a14, { roughness: 0.52, metalness: 0.35 });
+  const stoneMat = makeFlatMat(stoneColor, { roughness: 0.58, metalness: 0.28 });
+  const darkSeatMat = makeFlatMat(0x0d1412, { roughness: 0.52, metalness: 0.35 });
 
   // Stepped hexagonal throne dais
   const dais = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.08, 0.18, 6), stoneMat);
@@ -171,10 +171,10 @@ function buildLokiThrone(goldMat: THREE.Material): {
     throne.add(armPost);
   }
 
-  // Radiant emerald & gold temporal halo ring behind the throne
+  // Radiant character-themed temporal halo ring behind the throne
   const halo = new THREE.Mesh(
     new THREE.TorusGeometry(1.22, 0.036, 6, 12),
-    new THREE.MeshBasicMaterial({ color: 0x3ed486, transparent: true, opacity: 0.72 })
+    new THREE.MeshBasicMaterial({ color: haloColor, transparent: true, opacity: 0.78 })
   );
   halo.position.set(0, 0.25, -0.52);
   throne.add(halo);
@@ -205,7 +205,23 @@ function buildLowPolyCharacter(character: LowPolyCharacterId, seated = false): {
   const isSeatedChar = isTimelineChar && seated;
 
   if (isSeatedChar) {
-    const built = buildLokiThrone(goldMat);
+    const throneHaloColor =
+      character === 'he-who-remains-timeline'
+        ? 0xb87cff
+        : character === 'ravonna-timeline'
+        ? 0xef7835
+        : character === 'mobius-timeline'
+        ? 0xf2b949
+        : 0x3ed486;
+    const throneStoneColor =
+      character === 'he-who-remains-timeline'
+        ? 0x261533
+        : character === 'ravonna-timeline'
+        ? 0x2b1914
+        : character === 'mobius-timeline'
+        ? 0x2b2016
+        : 0x14261d;
+    const built = buildLokiThrone(goldMat, throneHaloColor, throneStoneColor);
     root.add(built.throne);
     halo = built.halo;
   } else {

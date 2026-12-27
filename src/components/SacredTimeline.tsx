@@ -8,6 +8,7 @@ import {
   Maximize2,
   Plus,
   Scissors,
+  Target,
   User,
   ZoomIn,
   ZoomOut,
@@ -27,6 +28,8 @@ import {
 } from '../core/timelineMath';
 import { ThreeModelBadge } from './ThreeModelBadge';
 import { MiniLokiFigure } from './TvaCharacters';
+import { FocusTodayPanel } from './FocusTodayPanel';
+import { playTvaSound } from '../core/soundFx';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
 
 interface GoalNodeButtonProps {
@@ -261,6 +264,7 @@ interface SacredTimelineProps {
   lastCelebrationText: string | null;
   resolveMedia: (key: string | undefined) => Promise<string | null>;
   onSelectGoal: (goalId: string) => void;
+  onToggleMilestone: (goalId: string, milestoneId: string) => void;
   onAddRootGoal: () => void;
   onCreatePurpose: () => void;
   onPruneBranch: (goalId: string, title: string) => void;
@@ -282,6 +286,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
   lastCelebrationText,
   resolveMedia,
   onSelectGoal,
+  onToggleMilestone,
   onAddRootGoal,
   onCreatePurpose,
   onPruneBranch,
@@ -298,6 +303,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const [hoveredPast, setHoveredPast] = useState<LifeRecord | null>(null);
+  const [focusOpen, setFocusOpen] = useState(false);
 
   const expandedIdsArray = useMemo(() => Array.from(expandedBranchIds), [expandedBranchIds]);
 
@@ -389,6 +395,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
         setCoronationPhase('conjuring');
         setShowPurposeStamp(true);
         setLokiDisplayPos({ x: layout.avatarX, y: layout.avatarY });
+        playTvaSound('coronation');
       }, marchMs);
 
       const t2 = window.setTimeout(() => {
@@ -594,6 +601,19 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
+            onClick={() => setFocusOpen((v) => !v)}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              focusOpen
+                ? 'bg-[#2a2115] border-[#f2b949]/60 text-[#f8d47b]'
+                : 'bg-[#1d1612] text-[#f4ece0] hover:bg-[#2a201a] border-white/[0.1]'
+            }`}
+            title="Show next uncompleted milestones across active branches"
+          >
+            <Target className="w-3.5 h-3.5 text-[#f2b949]" />
+            Focus
+          </button>
+          <button
+            type="button"
             onClick={hasPurpose ? onAddRootGoal : onCreatePurpose}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#1d1612] text-[#f4ece0] hover:bg-[#2a201a] border border-[#f2b949]/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -607,7 +627,9 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             title={`Avatar: ${avatar.name}`}
           >
             <User className="w-3.5 h-3.5 text-[#2eb872]" />
-            Avatar
+            <span className="capitalize">
+              {(avatar.characterId || 'loki').replace(/-/g, ' ')}
+            </span>
           </button>
           <button
             type="button"
@@ -618,6 +640,21 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Collapsible Focus Today Panel */}
+      <AnimatePresence>
+        {focusOpen && (
+          <FocusTodayPanel
+            goals={goals}
+            onToggleMilestone={onToggleMilestone}
+            onSelectGoal={(id) => {
+              setFocusOpen(false);
+              onSelectGoal(id);
+            }}
+            onClose={() => setFocusOpen(false)}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Transient milestone unlock banner */}
       <AnimatePresence>

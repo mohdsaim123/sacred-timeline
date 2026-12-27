@@ -19,8 +19,6 @@ const TVA_CHARACTERS: {
 
 interface AvatarSettingsModalProps {
   avatar: AvatarConfig;
-  resolveMedia: (key: string | undefined) => Promise<string | null>;
-  onSaveMedia: (file: File) => Promise<string>;
   onUpdateAvatar: (next: AvatarConfig) => void;
   onClose: () => void;
 }
