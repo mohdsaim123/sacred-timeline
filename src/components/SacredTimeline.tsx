@@ -24,7 +24,6 @@ import {
   computeConsolidationMetrics,
   computeTimelineLayout,
   detectOrphanBranches,
-  getMaxVisibleRankForZoom,
 } from '../core/timelineMath';
 import { ThreeModelBadge } from './ThreeModelBadge';
 import { MiniLokiFigure } from './TvaCharacters';
@@ -51,6 +50,23 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
 }) => {
   const { goal, x, y, radius, hiddenChildCount } = pos;
   const mediaUrl = useResolvedMediaUrl(goal.appearance.mediaKey, resolveMedia);
+  const clickTimerRef = useRef<number | null>(null);
+  const lastToggleAtRef = useRef<number>(0);
+  useEffect(() => {
+    return () => {
+      if (clickTimerRef.current !== null) {
+        window.clearTimeout(clickTimerRef.current);
+      }
+    };
+  }, []);
+  const toggleExpandSafely = () => {
+    if (goal.isPurpose) return;
+    if (hiddenChildCount === 0 && !isFocusedBranch) return;
+    const now = performance.now();
+    if (now - lastToggleAtRef.current < 180) return;
+    lastToggleAtRef.current = now;
+    onExpandBranch(goal.id);
+  };
   const diameter = radius * 2;
   const completed = goal.milestones.filter((m) => m.completed).length;
   const total = goal.milestones.length;
@@ -74,9 +90,30 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
         type="button"
         onClick={(e) => {
           e.stopPropagation();
-          onSelect(goal.id);
+          if (clickTimerRef.current !== null) {
+            window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = null;
+          }
+          // Second (or later) click of a double-click: expand/collapse only, NEVER open the modal
+          if (e.detail >= 2) {
+            toggleExpandSafely();
+            return;
+          }
+          // Wait 340ms (comfortable Windows/Chrome double-click window) before treating as single click
+          clickTimerRef.current = window.setTimeout(() => {
+            clickTimerRef.current = null;
+            onSelect(goal.id);
+          }, 340);
         }}
-        aria-label={`Open goal: ${goal.title}, Rank ${goal.rank}`}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          if (clickTimerRef.current !== null) {
+            window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = null;
+          }
+          toggleExpandSafely();
+        }}
+        aria-label={`Open goal: ${goal.title}, Rank ${goal.rank}. Single click to open, double click to expand or collapse child branches.`}
         className="relative flex items-center justify-center rounded-full cursor-pointer transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f8d47b]"
         style={{
           width: diameter,
@@ -157,15 +194,21 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
         </button>
       )}
 
-      {/* Subtle expand/collapse subgoals trigger when nested Rank 3+ branches exist */}
+      {/* Push button on node to explicitly expand/collapse nested child branches */}
       {!goal.isPurpose && (hiddenChildCount > 0 || isFocusedBranch) && (
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
+            if (clickTimerRef.current !== null) {
+              window.clearTimeout(clickTimerRef.current);
+              clickTimerRef.current = null;
+            }
             onExpandBranch(goal.id);
           }}
-          className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded bg-[#18241d] border border-[#2eb872]/60 text-[10px] font-mono text-[#7cf0b4] hover:bg-[#2eb872] hover:text-[#0c0a09] transition-colors whitespace-nowrap cursor-pointer shadow"
+          title={hiddenChildCount > 0 ? 'Expand nested branches (or double-click node)' : 'Collapse nested branches'}
+          aria-label={hiddenChildCount > 0 ? `Expand ${hiddenChildCount} nested branches of ${goal.title}` : `Collapse branches of ${goal.title}`}
+          className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 px-2.5 py-0.5 rounded-full bg-[#18241d] border border-[#2eb872]/70 text-[10px] font-mono text-[#7cf0b4] hover:bg-[#2eb872] hover:text-[#0c0a09] transition-colors whitespace-nowrap cursor-pointer shadow"
         >
           {hiddenChildCount > 0 ? `+${hiddenChildCount} nested` : 'Collapse'}
         </button>
@@ -251,18 +294,19 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoom, setZoom] = useState(0.68);
   const [pan, setPan] = useState({ x: -60, y: 0 });
-  const [focusedBranchId, setFocusedBranchId] = useState<string | null>(null);
+  const [expandedBranchIds, setExpandedBranchIds] = useState<Set<string>>(() => new Set());
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const [hoveredPast, setHoveredPast] = useState<LifeRecord | null>(null);
 
+  const expandedIdsArray = useMemo(() => Array.from(expandedBranchIds), [expandedBranchIds]);
+
   const layout = useMemo(
     () =>
       computeTimelineLayout(lifeRecords, goals, startingPoint, {
-        zoom,
-        focusedBranchId,
+        expandedBranchIds: expandedIdsArray,
       }),
-    [lifeRecords, goals, startingPoint, zoom, focusedBranchId]
+    [lifeRecords, goals, startingPoint, expandedIdsArray]
   );
 
   // Loki walking & dramatic Season 2 finale coronation choreography
@@ -380,7 +424,6 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     };
   }, [layout.avatarX, layout.avatarY, layout.centerY, layout.isLokiOnThrone, layout.purposeX, selectedGoalId]);
 
-  const maxVisibleRank = getMaxVisibleRankForZoom(zoom);
   const orphans = useMemo(() => detectOrphanBranches(goals), [goals]);
   const metrics = useMemo(() => computeConsolidationMetrics(goals), [goals]);
   const hasPurpose = useMemo(() => goals.some((g) => g.isPurpose), [goals]);
@@ -393,7 +436,6 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     const targetSpanX = (hasPurpose ? layout.purposeX : layout.startingPointX + 420) - layout.pastStartX + 380;
     const fitZoom = Math.min(0.84, Math.max(0.46, Math.min(vw / targetSpanX, vh / (layout.height + 20))));
     const centerWorldX = (layout.pastStartX + (hasPurpose ? layout.purposeX : layout.startingPointX + 260)) / 2;
-    setFocusedBranchId(null);
     setZoom(fitZoom);
     setPan({
       x: vw / 2 - centerWorldX * fitZoom,
@@ -414,27 +456,51 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     });
   }, [layout.centerY, layout.startingPointX]);
 
+  const zoomAroundPoint = useCallback(
+    (targetZoom: number, anchorX?: number, anchorY?: number) => {
+      const el = viewportRef.current;
+      const vw = el?.clientWidth || 1280;
+      const vh = el?.clientHeight || 560;
+      const ax = anchorX ?? vw / 2;
+      const ay = anchorY ?? vh / 2;
+      const clampedZ = Math.max(0.42, Math.min(1.45, Number(targetZoom.toFixed(3))));
+      setZoom((prevZoom) => {
+        if (Math.abs(clampedZ - prevZoom) < 0.001) return prevZoom;
+        setPan((prevPan) => {
+          const worldX = (ax - prevPan.x) / prevZoom;
+          const worldY = (ay - prevPan.y) / prevZoom;
+          const nextX = ax - worldX * clampedZ;
+          const nextY = ay - worldY * clampedZ;
+          const contentW = layout.width * clampedZ;
+          const contentH = layout.height * clampedZ;
+          const minX = Math.min(vw * 0.25 - contentW, -120);
+          const maxX = vw * 0.72;
+          const minY = Math.min(vh * 0.35 - contentH, -160);
+          const maxY = Math.max(vh * 0.65, 200);
+          return {
+            x: Math.max(minX, Math.min(maxX, nextX)),
+            y: Math.max(minY, Math.min(maxY, nextY)),
+          };
+        });
+        return clampedZ;
+      });
+    },
+    [layout.width, layout.height]
+  );
+
   const focusBranch = useCallback(
     (goalId: string) => {
-      if (focusedBranchId === goalId) {
-        setFocusedBranchId(null);
-        return;
-      }
-      setFocusedBranchId(goalId);
-      const el = viewportRef.current;
-      const node = layout.goalNodes.find((n) => n.goal.id === goalId);
-      if (el && node) {
-        const vw = el.clientWidth || 1440;
-        const vh = el.clientHeight || 700;
-        const targetZoom = Math.max(zoom, 0.96);
-        setZoom(targetZoom);
-        setPan({
-          x: vw * 0.38 - node.x * targetZoom,
-          y: vh / 2 - node.y * targetZoom,
-        });
-      }
+      setExpandedBranchIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(goalId)) {
+          next.delete(goalId);
+        } else {
+          next.add(goalId);
+        }
+        return next;
+      });
     },
-    [focusedBranchId, layout.goalNodes, zoom]
+    []
   );
 
   useEffect(() => {
@@ -486,12 +552,11 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     }
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const ax = e.clientX - rect.left;
+      const ay = e.clientY - rect.top;
       const factor = e.deltaY > 0 ? 0.92 : 1.09;
-      setZoom((prev) => {
-        const nextZ = Math.max(0.42, Math.min(1.45, prev * factor));
-        setPan((p) => clampPan(p.x, p.y, nextZ));
-        return nextZ;
-      });
+      zoomAroundPoint(zoom * factor, ax, ay);
     } else {
       setPan((prev) => clampPan(prev.x - e.deltaX, prev.y));
     }
@@ -499,13 +564,9 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
 
   const spineStrokeWidth = 4.2 + layout.consolidationRatio * 2.8;
   const zoomTierLabel =
-    maxVisibleRank === Number.POSITIVE_INFINITY
-      ? 'Deep · Rank 4+'
-      : maxVisibleRank === 3
-      ? 'Expanded · Rank 3'
-      : focusedBranchId
-      ? 'Branch Expanded'
-      : 'Overview · Rank 2';
+    expandedBranchIds.size > 0
+      ? `${expandedBranchIds.size} branch${expandedBranchIds.size > 1 ? 'es' : ''} open`
+      : 'Click · Double-click';
 
   return (
     <section
@@ -577,7 +638,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
         ref={viewportRef}
         data-testid="timeline-viewport"
         data-consolidation={layout.consolidationRatio.toFixed(2)}
-        data-zoom-tier={maxVisibleRank === Number.POSITIVE_INFINITY ? 'deep' : maxVisibleRank === 3 ? 'expanded' : 'overview'}
+        data-zoom-tier={expandedBranchIds.size > 0 ? 'expanded' : 'overview'}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -962,7 +1023,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
                   key={pos.goal.id}
                   pos={pos}
                   isSelected={selectedGoalId === pos.goal.id}
-                  isFocusedBranch={focusedBranchId === pos.goal.id}
+                  isFocusedBranch={expandedBranchIds.has(pos.goal.id)}
                   onSelect={onSelectGoal}
                   onExpandBranch={focusBranch}
                   onPruneBranch={onPruneBranch}
@@ -1025,7 +1086,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             </div>
           ) : (
             <span className="hidden md:inline font-mono text-[10.5px] text-[#8a7d6d] whitespace-nowrap">
-              Drag to pan · Ctrl+Scroll to zoom
+              Click node to open · Double-click or press +nested to expand
             </span>
           )}
         </div>
@@ -1048,13 +1109,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           <div className="hidden lg:block w-px h-4 bg-white/[0.1]" />
           <button
             type="button"
-            onClick={() =>
-              setZoom((z) => {
-                const nextZ = Math.max(0.42, Number((z - 0.14).toFixed(2)));
-                setPan((p) => clampPan(p.x, p.y, nextZ));
-                return nextZ;
-              })
-            }
+            onClick={() => zoomAroundPoint(zoom - 0.12)}
             aria-label="Zoom out timeline"
             className="p-1.5 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
@@ -1065,13 +1120,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           </span>
           <button
             type="button"
-            onClick={() =>
-              setZoom((z) => {
-                const nextZ = Math.min(1.45, Number((z + 0.14).toFixed(2)));
-                setPan((p) => clampPan(p.x, p.y, nextZ));
-                return nextZ;
-              })
-            }
+            onClick={() => zoomAroundPoint(zoom + 0.12)}
             aria-label="Zoom in timeline"
             className="p-1.5 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >

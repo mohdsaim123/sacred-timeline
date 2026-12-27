@@ -247,16 +247,21 @@ export interface SemanticZoomOptions {
   zoom?: number;
   /** Optional focused Rank 2+ branch whose direct/nested children stay revealed even when zoomed out. */
   focusedBranchId?: string | null;
+  /**
+   * When provided, disables zoom-based rank auto-expansion completely and reveals ONLY
+   * Rank 1/2/orphans plus children of nodes explicitly expanded via button or double-click.
+   */
+  expandedBranchIds?: string[];
 }
 
 /**
  * Returns the maximum visible hierarchy rank for a given semantic zoom level.
  * Default / zoomed out (< 0.90): Rank 1 (Purpose) + Rank 2 (Primary Subgoals) only.
  * Zoomed in (>= 0.90): reveals Rank 3 subgoals.
- * Deep zoom (>= 1.15): reveals Rank 4+ nested subgoals.
+ * Deep zoom (>= 1.04): reveals Rank 4+ nested subgoals.
  */
 export function getMaxVisibleRankForZoom(zoom: number): number {
-  if (zoom >= 1.15) return Number.POSITIVE_INFINITY;
+  if (zoom >= 1.04) return Number.POSITIVE_INFINITY;
   if (zoom >= 0.9) return 3;
   return 2;
 }
@@ -440,9 +445,16 @@ export function computeTimelineLayout(
       : Number.POSITIVE_INFINITY;
   const focusedId = semanticOptions?.focusedBranchId ?? null;
   const focusedDescendants = focusedId ? getDescendantGoalIds(goals, focusedId) : new Set<string>();
+  const explicitExpandSet =
+    semanticOptions?.expandedBranchIds !== undefined
+      ? new Set(semanticOptions.expandedBranchIds)
+      : null;
 
   const maxRank = ranked.reduce((acc, g) => Math.max(acc, g.rank), 2);
-  const futureSpan = goals.length === 0 ? 520 : Math.max(1080, Math.min(1480, maxRank * 300 + 240));
+  const futureSpan =
+    goals.length === 0
+      ? 520
+      : Math.max(1080, Math.min(2100, maxRank * 420 + 240));
   const purposeX = adjustedStartingPointX + futureSpan;
   const width = purposeX + 220;
 
@@ -500,7 +512,9 @@ export function computeTimelineLayout(
     const sign = idx % 2 === 0 ? -1 : 1;
     const pairIdx = Math.floor(idx / 2);
     const laneOffset = r2BaseSpread + pairIdx * 118 * spreadFactor;
-    const hasExpandedDeeper = maxVisibleRank > 2 || Boolean(focusedId);
+    const hasExpandedDeeper = explicitExpandSet
+      ? explicitExpandSet.size > 0
+      : maxVisibleRank > 2 || Boolean(focusedId);
     // When deeper prerequisite ranks (Rank 3+) are visible, place Rank 2 nodes further right
     // so prerequisite children sit cleanly BEFORE (to the left of) their parent node!
     const progressAlong =
@@ -533,6 +547,10 @@ export function computeTimelineLayout(
 
   // Process Rank 3..N goals strictly in ascending rank order so rank n merges onto rank (n-1)
   const isUnfinishedVisible = (g: RankedGoal): boolean => {
+    if (explicitExpandSet !== null) {
+      // Explicit button / double-click mode: zoom NEVER auto-expands or hides branches!
+      return Boolean(g.parentId && explicitExpandSet.has(g.parentId));
+    }
     if (g.rank <= maxVisibleRank) return true;
     if (focusedId && (g.id === focusedId || focusedDescendants.has(g.id))) return true;
     return false;
@@ -544,15 +562,21 @@ export function computeTimelineLayout(
 
   const consolidatedChildrenByParent = new Map<string, RankedGoal[]>();
   const unfinishedChildrenByParent = new Map<string, RankedGoal[]>();
+  // Track every placed OR scheduled unfinished parent so Rank 4+ children see their Rank 3 parent!
+  const scheduledParentIds = new Set<string>();
+  for (const [id, pos] of goalMap.entries()) {
+    if (!pos.isConsolidatedOnSpine && !pos.isConsolidatedOnParent) {
+      scheduledParentIds.add(id);
+    }
+  }
 
   for (const goal of orderedDeeper) {
     if (consolidatedHiddenIds.has(goal.id)) continue;
-    const parentPos = goal.parentId ? goalMap.get(goal.parentId) : undefined;
-    if (!parentPos || parentPos.isConsolidatedOnSpine || parentPos.isConsolidatedOnParent) {
+    if (!goal.parentId || !scheduledParentIds.has(goal.parentId)) {
       continue;
     }
 
-    const pId = parentPos.goal.id;
+    const pId = goal.parentId;
     if (subtreeCompleteMap.get(goal.id)) {
       // Completed subtree at rank n merges directly onto its parent's (rank n-1) branch curve!
       const list = consolidatedChildrenByParent.get(pId) ?? [];
@@ -565,6 +589,7 @@ export function computeTimelineLayout(
       const list = unfinishedChildrenByParent.get(pId) ?? [];
       list.push(goal);
       unfinishedChildrenByParent.set(pId, list);
+      scheduledParentIds.add(goal.id);
     }
   }
 
@@ -606,19 +631,24 @@ export function computeTimelineLayout(
       const dir = baseY <= centerY ? -1 : 1;
       const sibCount = rankSibs.length;
 
-      // Span strictly between origin (startingPointX) and parentX so child.x < parent.x always
-      const spanStartX = Math.max(adjustedStartingPointX + 90, parentX - Math.min(540, Math.max(260, sibCount * 165)));
-      const spanEndX = Math.max(spanStartX + 40, parentX - 165);
+      // Span strictly between origin (startingPointX) and parentX so child.x < parent.x always,
+      // while reserving enough room for nested Rank 4+ prerequisites to fan cleanly to the left.
+      const spanStartX = Math.max(
+        adjustedStartingPointX + (r >= 4 ? 75 : 220),
+        parentX - Math.min(620, Math.max(260, sibCount * 175))
+      );
+      const spanEndX = Math.max(spanStartX + 40, parentX - 155);
 
       rankSibs.forEach((goal, sibIndex) => {
         const t = sibCount === 1 ? 0.55 : sibIndex / (sibCount - 1);
-        const x = Math.min(parentX - 110, spanStartX + t * (spanEndX - spanStartX));
+        const x = Math.min(parentX - 105, spanStartX + t * (spanEndX - spanStartX));
         const spreadStep = sibCount === 1 ? 0 : sibIndex - (sibCount - 1) / 2;
+        const yStep = r >= 4 ? 124 : 144;
         const y = Math.max(
-          110,
+          92,
           Math.min(
-            height - 110,
-            sibCount >= 2 ? baseY + spreadStep * 138 * spreadFactor : baseY + dir * 70 * spreadFactor
+            height - 92,
+            sibCount >= 2 ? baseY + spreadStep * yStep * spreadFactor : baseY + dir * 70 * spreadFactor
           )
         );
         const radius = Math.max(20, Math.round(36 - (goal.rank - 2) * 7));

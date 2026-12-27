@@ -379,3 +379,43 @@ test('prerequisite child goals (Rank 3+) are always placed strictly BEFORE (left
   assert.ok(internPos.x < btechPos.x, `expected intern (${internPos.x}) < btech (${btechPos.x})`);
   assert.ok(cgPos.x < internPos.x, 'children should still order left-to-right by their own targetDate');
 });
+
+test('explicit expandedBranchIds ignores zoom level and reveals only expanded nodes children', () => {
+  const base = createSeedDatabase();
+  const purpose = base.goals.find((g) => g.isPurpose)!;
+  const mk = (id: string, parentId: string) => ({
+    id,
+    title: id,
+    description: '',
+    notes: '',
+    parentId,
+    mergeTargetId: parentId,
+    isPurpose: false,
+    targetDate: '2027-06-01',
+    completed: false,
+    appearance: { type: '3d-preset' as const, presetId: 'orbital-core' as const, accentColor: '#f2b949' },
+    milestones: [],
+    chatHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  });
+  const r2 = mk('r2', purpose.id);
+  const r3 = mk('r3', 'r2');
+  const r4 = mk('r4', 'r3');
+  const goals = [purpose, r2, r3, r4];
+
+  // Collapsed by default even at high zoom (1.4)
+  const none = computeTimelineLayout(base.lifeRecords, goals, base.startingPoint, { zoom: 1.4, expandedBranchIds: [] });
+  assert.ok(!none.goalNodes.some((n) => n.goal.id === 'r3'));
+  assert.ok(!none.goalNodes.some((n) => n.goal.id === 'r4'));
+
+  // Expanding r2 reveals r3 only
+  const onlyR2 = computeTimelineLayout(base.lifeRecords, goals, base.startingPoint, { zoom: 0.5, expandedBranchIds: ['r2'] });
+  assert.ok(onlyR2.goalNodes.some((n) => n.goal.id === 'r3'));
+  assert.ok(!onlyR2.goalNodes.some((n) => n.goal.id === 'r4'));
+
+  // Expanding both r2 and r3 reveals r4 as well
+  const both = computeTimelineLayout(base.lifeRecords, goals, base.startingPoint, { zoom: 0.5, expandedBranchIds: ['r2', 'r3'] });
+  assert.ok(both.goalNodes.some((n) => n.goal.id === 'r3'));
+  assert.ok(both.goalNodes.some((n) => n.goal.id === 'r4'));
+});
