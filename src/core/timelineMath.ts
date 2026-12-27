@@ -22,6 +22,11 @@ export interface PositionedGoalNode {
   radius: number;
   branchLevel: number; // 0 for Purpose, 1 for Rank 2, etc.
   hiddenChildCount: number; // Count of nested children currently hidden by semantic zoom
+  isConsolidatedOnSpine?: boolean; // True when Rank 2 subtree is 100% completed and merged onto Rank 1 main spine
+  isConsolidatedOnParent?: boolean; // True when Rank n>=3 subtree is 100% completed and merged onto Rank n-1 branch curve
+  consolidatedParentId?: string;
+  spineSide?: 'top' | 'bottom'; // Alternating label side when consolidated on a timeline/branch
+  effectiveDate?: string; // Completion date displayed on consolidated nodes
 }
 
 export interface BranchCurve {
@@ -95,7 +100,8 @@ export function computeGoalRanks(goals: GoalNode[]): RankedGoal[] {
     const rank = resolveRank(goal);
     const total = goal.milestones.length;
     const completed = goal.milestones.filter((m) => m.completed).length;
-    const completionRatio = total > 0 ? completed / total : 0;
+    const completionRatio =
+      goal.completed === true ? 1 : total > 0 ? completed / total : 0;
 
     // A goal is considered unmerged/orphaned if it is not the Purpose and has neither a valid mergeTargetId nor is explicitly merged toward Purpose/parent
     const isUnmerged =
@@ -114,24 +120,59 @@ export function computeGoalRanks(goals: GoalNode[]): RankedGoal[] {
 }
 
 /**
+ * Determines whether a single goal node itself is marked complete.
+ * Explicit `completed` flag takes precedence; otherwise falls back to all milestones completed (when >= 1 milestone exists).
+ */
+export function isGoalMarkedComplete(goal: GoalNode): boolean {
+  if (goal.completed === true) return true;
+  if (goal.completed === false) return false;
+  return goal.milestones.length > 0 && goal.milestones.every((m) => m.completed);
+}
+
+/**
+ * Resolves the effective completion date (YYYY-MM-DD) for ordering completed goals chronologically.
+ */
+export function getGoalCompletionDate(goal: GoalNode): string {
+  if (goal.completedDate && goal.completedDate.trim()) {
+    return goal.completedDate.trim().slice(0, 10);
+  }
+  const latestMilestoneDate = goal.milestones
+    .filter((m) => m.completed && m.completedAt)
+    .map((m) => m.completedAt!.slice(0, 10))
+    .sort()
+    .pop();
+  if (latestMilestoneDate) return latestMilestoneDate;
+  return goal.targetDate || new Date().toISOString().slice(0, 10);
+}
+
+/**
  * Determines the Starting Point ("Where I Stand Now") ISO date string
  */
 export function resolveStartingPointDate(
   records: LifeRecord[],
-  config: StartingPointConfig
+  config: StartingPointConfig,
+  goals?: GoalNode[]
 ): string {
   if (config.mode === 'manual' && config.manualDate) {
     return config.manualDate;
   }
-  if (records.length === 0) {
+  const candidates: string[] = records
+    .map((r) => r.endDate || r.startDate)
+    .filter(Boolean);
+
+  if (goals && goals.length > 0) {
+    const ranked = computeGoalRanks(goals);
+    for (const g of ranked) {
+      if (!g.isPurpose && g.rank === 2 && !g.isUnmerged && isSubtreeComplete(goals, g.id)) {
+        candidates.push(getGoalCompletionDate(g));
+      }
+    }
+  }
+
+  if (candidates.length === 0) {
     return new Date().toISOString().slice(0, 10);
   }
-  const latest = records
-    .map((r) => r.endDate || r.startDate)
-    .filter(Boolean)
-    .sort()
-    .pop();
-  return latest || new Date().toISOString().slice(0, 10);
+  return candidates.sort().pop() || new Date().toISOString().slice(0, 10);
 }
 
 /**
@@ -243,6 +284,48 @@ export function getDescendantGoalIds(goals: GoalNode[], rootId: string): Set<str
 }
 
 /**
+ * Returns true when a goal AND all of its descendant sub-branches are complete
+ * (zero unfinished tasks behind it). Such branches automatically consolidate
+ * onto their parent rank (n-1) timeline or branch.
+ */
+export function isSubtreeComplete(goals: GoalNode[], rootId: string): boolean {
+  const byId = new Map<string, GoalNode>();
+  for (const g of goals) byId.set(g.id, g);
+  const root = byId.get(rootId);
+  if (!root || root.isPurpose || root.isOrphan) return false;
+  if (!isGoalMarkedComplete(root)) return false;
+
+  const descIds = getDescendantGoalIds(goals, rootId);
+  for (const id of descIds) {
+    const g = byId.get(id);
+    if (g && !isGoalMarkedComplete(g)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+interface CubicBezierPts {
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+  p3: { x: number; y: number };
+}
+
+function evalCubicBezier(c: CubicBezierPts, t: number): { x: number; y: number } {
+  const u = 1 - t;
+  const tt = t * t;
+  const uu = u * u;
+  const uuu = uu * u;
+  const ttt = tt * t;
+  return {
+    x: uuu * c.p0.x + 3 * uu * t * c.p1.x + 3 * u * tt * c.p2.x + ttt * c.p3.x,
+    y: uuu * c.p0.y + 3 * uu * t * c.p1.y + 3 * u * tt * c.p2.y + ttt * c.p3.y,
+  };
+}
+
+/**
  * TVA Prune Branch: removes a subgoal and all of its nested child sub-branches.
  * Refuses to prune the Rank 1 Purpose directly (use resetFutureTimeline instead).
  */
@@ -293,13 +376,59 @@ export function computeTimelineLayout(
   const pastStartX = 140;
 
   const sortedPast = [...lifeRecords].sort((a, b) => a.startDate.localeCompare(b.startDate));
-  // Generous horizontal spacing so timestamps + titles stay cleanly legible directly along the single thick line
-  const pastSpacing = sortedPast.length > 0 ? Math.max(152, Math.min(185, 860 / sortedPast.length)) : 160;
-  const startingPointX = Math.max(540, pastStartX + Math.max(0, sortedPast.length - 1) * pastSpacing + 165);
 
   const ranked = computeGoalRanks(goals);
   const purpose = ranked.find((g) => g.isPurpose) ?? null;
   const { consolidationRatio, avatarProgress } = computeConsolidationMetrics(goals);
+
+  // Determine which non-purpose, non-orphan branches have fully completed subtrees.
+  const subtreeCompleteMap = new Map<string, boolean>();
+  for (const g of ranked) {
+    if (!g.isPurpose && !g.isUnmerged) {
+      subtreeCompleteMap.set(g.id, isSubtreeComplete(goals, g.id));
+    }
+  }
+
+  // Rank 2 goals whose entire subtree is complete merge directly onto the Rank 1 main spine.
+  const consolidatedRank2 = ranked
+    .filter((g) => !g.isPurpose && g.rank === 2 && !g.isUnmerged && subtreeCompleteMap.get(g.id))
+    .sort((a, b) => getGoalCompletionDate(a).localeCompare(getGoalCompletionDate(b)));
+  const consolidatedRootIds = new Set(consolidatedRank2.map((g) => g.id));
+  const consolidatedHiddenIds = new Set<string>();
+  for (const rootId of consolidatedRootIds) {
+    for (const descId of getDescendantGoalIds(goals, rootId)) {
+      consolidatedHiddenIds.add(descId);
+    }
+  }
+
+  // Unified chronological main spine: past Life Archive records + completed Rank 2 goals
+  type SpineEntry =
+    | { kind: 'past'; date: string; record: LifeRecord }
+    | { kind: 'goal'; date: string; goal: RankedGoal };
+
+  const unifiedSpine: SpineEntry[] = [
+    ...sortedPast.map((record) => ({ kind: 'past' as const, date: record.startDate || '', record })),
+    ...consolidatedRank2.map((goal) => ({
+      kind: 'goal' as const,
+      date: getGoalCompletionDate(goal),
+      goal,
+    })),
+  ].sort((a, b) => {
+    const cmp = a.date.localeCompare(b.date);
+    if (cmp !== 0) return cmp;
+    if (a.kind !== b.kind) return a.kind === 'past' ? -1 : 1;
+    const titleA = a.kind === 'past' ? a.record.title : a.goal.title;
+    const titleB = b.kind === 'past' ? b.record.title : b.goal.title;
+    return titleA.localeCompare(titleB);
+  });
+
+  // Reserve room on the main spine for all chronological spine entries
+  const totalSpineItems = unifiedSpine.length;
+  const spineSpacing = totalSpineItems > 0 ? Math.max(152, Math.min(185, 980 / totalSpineItems)) : 160;
+  const adjustedStartingPointX = Math.max(
+    540,
+    pastStartX + Math.max(0, totalSpineItems - 1) * spineSpacing + 165
+  );
 
   // Determine vertical spread multiplier — shrinks smoothly as branches consolidate toward the golden spine
   const spreadFactor = 1 - consolidationRatio * 0.42;
@@ -311,48 +440,39 @@ export function computeTimelineLayout(
   const focusedId = semanticOptions?.focusedBranchId ?? null;
   const focusedDescendants = focusedId ? getDescendantGoalIds(goals, focusedId) : new Set<string>();
 
-  const isGoalVisible = (g: RankedGoal): boolean => {
-    if (g.isPurpose || g.isUnmerged) return true;
-    if (g.rank <= maxVisibleRank) return true;
-    if (focusedId && (g.id === focusedId || focusedDescendants.has(g.id))) return true;
-    return false;
-  };
-
-  const visibleRanked = ranked.filter(isGoalVisible);
-  const visibleIds = new Set(visibleRanked.map((g) => g.id));
-
-  const hiddenChildCounts = new Map<string, number>();
-  for (const g of ranked) {
-    if (g.isPurpose) continue;
-    const desc = getDescendantGoalIds(goals, g.id);
-    let hidden = 0;
-    for (const id of desc) {
-      if (!visibleIds.has(id)) hidden += 1;
-    }
-    hiddenChildCounts.set(g.id, hidden);
-  }
-
   const maxRank = ranked.reduce((acc, g) => Math.max(acc, g.rank), 2);
   const futureSpan = goals.length === 0 ? 520 : Math.max(1080, Math.min(1480, maxRank * 300 + 240));
-  const purposeX = startingPointX + futureSpan;
+  const purposeX = adjustedStartingPointX + futureSpan;
   const width = purposeX + 220;
 
-  // Position ALL past milestones strictly along the single thick luminous line (y = centerY)
-  const pastNodes: PositionedPastNode[] = sortedPast.map((record, i) => {
-    const t = sortedPast.length > 1 ? i / (sortedPast.length - 1) : 0.5;
-    const x =
-      sortedPast.length > 1
-        ? pastStartX + t * (startingPointX - pastStartX - 145)
-        : (pastStartX + startingPointX - 115) / 2;
-    const side: 'top' | 'bottom' = i % 2 === 0 ? 'top' : 'bottom';
-    return { record, x, y: centerY, side };
-  });
-
-  // Position visible future goal nodes grouped by hierarchy rank
+  const pastNodes: PositionedPastNode[] = [];
   const goalMap = new Map<string, PositionedGoalNode>();
-  const rank2Goals = visibleRanked.filter((g) => !g.isPurpose && g.rank === 2 && !g.isUnmerged);
-  const orphanGoals = visibleRanked.filter((g) => !g.isPurpose && g.isUnmerged);
-  const deeperGoals = visibleRanked.filter((g) => !g.isPurpose && g.rank >= 3 && !g.isUnmerged);
+  const outgoingCurves = new Map<string, CubicBezierPts>();
+
+  // Place unified chronological main spine (past records interleaved with completed Rank 2 goals)
+  unifiedSpine.forEach((entry, idx) => {
+    const t = totalSpineItems > 1 ? idx / (totalSpineItems - 1) : 0.5;
+    const x =
+      totalSpineItems > 1
+        ? pastStartX + t * (adjustedStartingPointX - pastStartX - 145)
+        : (pastStartX + adjustedStartingPointX - 115) / 2;
+    const side: 'top' | 'bottom' = idx % 2 === 0 ? 'top' : 'bottom';
+    if (entry.kind === 'past') {
+      pastNodes.push({ record: entry.record, x, y: centerY, side });
+    } else {
+      goalMap.set(entry.goal.id, {
+        goal: entry.goal,
+        x,
+        y: centerY,
+        radius: 10,
+        branchLevel: 0,
+        hiddenChildCount: 0,
+        isConsolidatedOnSpine: true,
+        spineSide: side,
+        effectiveDate: entry.date,
+      });
+    }
+  });
 
   // Place Purpose (Rank 1) at far right on the central spine
   if (purpose) {
@@ -362,21 +482,33 @@ export function computeTimelineLayout(
       y: centerY,
       radius: 56,
       branchLevel: 0,
-      hiddenChildCount: hiddenChildCounts.get(purpose.id) ?? 0,
+      hiddenChildCount: 0,
     });
   }
 
-  // Place Rank 2 primary subgoals symmetrically fanning outward along clean top/bottom arcs
+  // Unfinished Rank 2 goals sorted chronologically by targetDate left-to-right
+  const rank2Goals = ranked
+    .filter((g) => !g.isPurpose && g.rank === 2 && !g.isUnmerged && !consolidatedRootIds.has(g.id))
+    .sort((a, b) => (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31'));
+
+  const orphanGoals = ranked.filter((g) => !g.isPurpose && g.isUnmerged);
+
+  // Place Rank 2 primary subgoals chronologically along left-to-right target dates, alternating top/bottom arcs
   const r2BaseSpread = 162 * spreadFactor;
   rank2Goals.forEach((goal, idx) => {
     const sign = idx % 2 === 0 ? -1 : 1;
     const pairIdx = Math.floor(idx / 2);
     const laneOffset = r2BaseSpread + pairIdx * 118 * spreadFactor;
+    const hasExpandedDeeper = maxVisibleRank > 2 || Boolean(focusedId);
     const progressAlong =
-      maxVisibleRank <= 2 && !focusedId
-        ? 0.37 + (rank2Goals.length > 1 ? (idx / Math.max(1, rank2Goals.length - 1)) * 0.08 - 0.04 : 0)
-        : 0.25 + (rank2Goals.length > 1 ? (idx / rank2Goals.length) * 0.18 : 0.12);
-    const x = startingPointX + futureSpan * progressAlong;
+      rank2Goals.length <= 1
+        ? hasExpandedDeeper
+          ? 0.30
+          : 0.40
+        : hasExpandedDeeper
+        ? 0.22 + (idx / Math.max(1, rank2Goals.length - 1)) * 0.30
+        : 0.24 + (idx / Math.max(1, rank2Goals.length - 1)) * 0.42;
+    const x = adjustedStartingPointX + futureSpan * progressAlong;
     const y = centerY + sign * laneOffset;
     goalMap.set(goal.id, {
       goal,
@@ -384,56 +516,127 @@ export function computeTimelineLayout(
       y,
       radius: 40,
       branchLevel: 1,
-      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
+      hiddenChildCount: 0,
+    });
+
+    const dx = x - adjustedStartingPointX;
+    outgoingCurves.set(goal.id, {
+      p0: { x: adjustedStartingPointX, y: centerY },
+      p1: { x: adjustedStartingPointX + dx * 0.52, y: centerY },
+      p2: { x: x - dx * 0.42, y },
+      p3: { x, y },
     });
   });
 
-  // Place Rank 3..N nested subgoals radiating beyond their parent nodes, guaranteed non-overlapping
-  const byParent = new Map<string, RankedGoal[]>();
-  for (const g of deeperGoals) {
-    const key = g.parentId || '__root__';
-    const list = byParent.get(key) ?? [];
-    list.push(g);
-    byParent.set(key, list);
+  // Process Rank 3..N goals strictly in ascending rank order so rank n merges onto rank (n-1)
+  const isUnfinishedVisible = (g: RankedGoal): boolean => {
+    if (g.rank <= maxVisibleRank) return true;
+    if (focusedId && (g.id === focusedId || focusedDescendants.has(g.id))) return true;
+    return false;
+  };
+
+  const orderedDeeper = ranked
+    .filter((g) => !g.isPurpose && g.rank >= 3 && !g.isUnmerged)
+    .sort((a, b) => a.rank - b.rank || (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31'));
+
+  const consolidatedChildrenByParent = new Map<string, RankedGoal[]>();
+  const unfinishedChildrenByParent = new Map<string, RankedGoal[]>();
+
+  for (const goal of orderedDeeper) {
+    if (consolidatedHiddenIds.has(goal.id)) continue;
+    const parentPos = goal.parentId ? goalMap.get(goal.parentId) : undefined;
+    if (!parentPos || parentPos.isConsolidatedOnSpine || parentPos.isConsolidatedOnParent) {
+      continue;
+    }
+
+    const pId = parentPos.goal.id;
+    if (subtreeCompleteMap.get(goal.id)) {
+      // Completed subtree at rank n merges directly onto its parent's (rank n-1) branch curve!
+      const list = consolidatedChildrenByParent.get(pId) ?? [];
+      list.push(goal);
+      consolidatedChildrenByParent.set(pId, list);
+      for (const descId of getDescendantGoalIds(goals, goal.id)) {
+        consolidatedHiddenIds.add(descId);
+      }
+    } else if (isUnfinishedVisible(goal)) {
+      const list = unfinishedChildrenByParent.get(pId) ?? [];
+      list.push(goal);
+      unfinishedChildrenByParent.set(pId, list);
+    }
   }
 
-  const orderedDeeper = [...deeperGoals].sort((a, b) => a.rank - b.rank);
-  for (const goal of orderedDeeper) {
-    const parentPos = goal.parentId ? goalMap.get(goal.parentId) : undefined;
-    const siblings = byParent.get(goal.parentId || '__root__') ?? [goal];
-    const sibIndex = siblings.findIndex((s) => s.id === goal.id);
-    const sibCount = siblings.length;
-
-    const baseX = parentPos ? parentPos.x : startingPointX + futureSpan * 0.3;
-    const baseY = parentPos ? parentPos.y : centerY;
-    const dir = baseY <= centerY ? -1 : 1;
-
-    const spreadStep = sibCount === 1 ? 0 : (sibIndex - (sibCount - 1) / 2);
-    const x = Math.min(purposeX - 210, baseX + 275 + (sibIndex % 2) * 145);
-    const y = Math.max(
-      115,
-      Math.min(
-        height - 115,
-        sibCount >= 2
-          ? baseY + spreadStep * 155 * spreadFactor
-          : baseY + dir * 70 * spreadFactor
-      )
-    );
-    const radius = Math.max(20, Math.round(36 - (goal.rank - 2) * 7));
-
-    goalMap.set(goal.id, {
-      goal,
-      x,
-      y,
-      radius,
-      branchLevel: goal.rank - 1,
-      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
+  // Place completed direct children chronologically along their parent's outgoing curve
+  for (const [parentId, completedKids] of consolidatedChildrenByParent.entries()) {
+    const parentPos = goalMap.get(parentId);
+    const curve = outgoingCurves.get(parentId);
+    if (!parentPos || !curve) continue;
+    completedKids.sort((a, b) => getGoalCompletionDate(a).localeCompare(getGoalCompletionDate(b)));
+    completedKids.forEach((child, idx) => {
+      const t = 0.24 + ((idx + 1) / (completedKids.length + 1)) * 0.52;
+      const pt = evalCubicBezier(curve, t);
+      goalMap.set(child.id, {
+        goal: child,
+        x: pt.x,
+        y: pt.y,
+        radius: 8,
+        branchLevel: child.rank - 1,
+        hiddenChildCount: 0,
+        isConsolidatedOnParent: true,
+        consolidatedParentId: parentId,
+        spineSide: idx % 2 === 0 ? 'top' : 'bottom',
+        effectiveDate: getGoalCompletionDate(child),
+      });
     });
+  }
+
+  // Place unfinished Rank 3..N siblings chronologically left-to-right by targetDate
+  const orderedRanks = Array.from(new Set(orderedDeeper.map((g) => g.rank))).sort((a, b) => a - b);
+  for (const r of orderedRanks) {
+    for (const [parentId, siblings] of unfinishedChildrenByParent.entries()) {
+      const rankSibs = siblings.filter((s) => s.rank === r);
+      if (rankSibs.length === 0) continue;
+      rankSibs.sort((a, b) => (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31'));
+      const parentPos = goalMap.get(parentId);
+      const baseX = parentPos ? parentPos.x : adjustedStartingPointX + futureSpan * 0.3;
+      const baseY = parentPos ? parentPos.y : centerY;
+      const dir = baseY <= centerY ? -1 : 1;
+      const sibCount = rankSibs.length;
+
+      rankSibs.forEach((goal, sibIndex) => {
+        const spreadStep = sibCount === 1 ? 0 : sibIndex - (sibCount - 1) / 2;
+        const x = Math.min(purposeX - 210, baseX + 220 + sibIndex * 115);
+        const y = Math.max(
+          115,
+          Math.min(
+            height - 115,
+            sibCount >= 2 ? baseY + spreadStep * 155 * spreadFactor : baseY + dir * 70 * spreadFactor
+          )
+        );
+        const radius = Math.max(20, Math.round(36 - (goal.rank - 2) * 7));
+
+        goalMap.set(goal.id, {
+          goal,
+          x,
+          y,
+          radius,
+          branchLevel: goal.rank - 1,
+          hiddenChildCount: 0,
+        });
+
+        const dx = x - baseX;
+        outgoingCurves.set(goal.id, {
+          p0: { x: baseX, y: baseY },
+          p1: { x: baseX + dx * 0.52, y: baseY },
+          p2: { x: x - dx * 0.42, y },
+          p3: { x, y },
+        });
+      });
+    }
   }
 
   // Place unmerged/orphan branches clearly rightward away from Rank 2 captions so zero overlap occurs
   orphanGoals.forEach((goal, idx) => {
-    const x = startingPointX + futureSpan * (0.72 + idx * 0.12);
+    const x = adjustedStartingPointX + futureSpan * (0.72 + idx * 0.12);
     const y = idx % 2 === 0 ? height - 122 : 122;
     goalMap.set(goal.id, {
       goal,
@@ -441,15 +644,28 @@ export function computeTimelineLayout(
       y,
       radius: 30,
       branchLevel: goal.rank - 1,
-      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
+      hiddenChildCount: 0,
     });
   });
+
+  // Compute hiddenChildCount after final visibility (exclude descendants collapsed inside completed subtrees)
+  for (const pos of goalMap.values()) {
+    if (pos.goal.isPurpose) continue;
+    const desc = getDescendantGoalIds(goals, pos.goal.id);
+    let hidden = 0;
+    for (const id of desc) {
+      if (!goalMap.has(id) && !consolidatedHiddenIds.has(id)) {
+        hidden += 1;
+      }
+    }
+    pos.hiddenChildCount = hidden;
+  }
 
   // Build organic Bézier curves
   const branches: BranchCurve[] = [];
 
   // Central Sacred Timeline spine (Thick Past line -> Starting Point -> Purpose or open stub)
-  const spineEndX = purpose ? purposeX : startingPointX + 420;
+  const spineEndX = purpose ? purposeX : adjustedStartingPointX + 420;
   branches.push({
     id: 'spine-main',
     toGoalId: purpose?.id || 'purpose',
@@ -463,13 +679,13 @@ export function computeTimelineLayout(
 
   for (const pos of goalMap.values()) {
     const g = pos.goal;
-    if (g.isPurpose) continue;
+    if (g.isPurpose || pos.isConsolidatedOnSpine || pos.isConsolidatedOnParent) continue;
 
     const accent = g.appearance.accentColor || (g.isUnmerged ? '#d97757' : '#e5a93c');
 
     if (g.isUnmerged) {
       // Drifts outward away from the central timeline without curving back in
-      const originX = startingPointX + futureSpan * 0.52;
+      const originX = adjustedStartingPointX + futureSpan * 0.52;
       const ctrl1X = originX + 100;
       const ctrl2X = pos.x - 85;
       branches.push({
@@ -488,7 +704,7 @@ export function computeTimelineLayout(
     // Outgoing curve from parent (or Starting Point for Rank 2)
     const parentPos = g.parentId ? goalMap.get(g.parentId) : undefined;
     const isDirectFromSpine = !parentPos || parentPos.goal.isPurpose;
-    const startX = isDirectFromSpine ? startingPointX : parentPos.x;
+    const startX = isDirectFromSpine ? adjustedStartingPointX : parentPos.x;
     const startY = isDirectFromSpine ? centerY : parentPos.y;
     const dx = pos.x - startX;
 
@@ -529,15 +745,15 @@ export function computeTimelineLayout(
 
   const avatarX =
     goals.length === 0
-      ? startingPointX
-      : startingPointX + (purposeX - startingPointX) * avatarProgress;
+      ? adjustedStartingPointX
+      : adjustedStartingPointX + (purposeX - adjustedStartingPointX) * avatarProgress;
 
   return {
     width,
     height,
     centerY,
     pastStartX,
-    startingPointX,
+    startingPointX: adjustedStartingPointX,
     purposeX,
     consolidationRatio,
     avatarProgress,
@@ -546,7 +762,7 @@ export function computeTimelineLayout(
     pastNodes,
     goalNodes: Array.from(goalMap.values()),
     branches,
-    startingPointDate: resolveStartingPointDate(lifeRecords, startingPointConfig),
+    startingPointDate: resolveStartingPointDate(lifeRecords, startingPointConfig, goals),
   };
 }
 

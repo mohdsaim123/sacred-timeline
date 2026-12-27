@@ -57,6 +57,13 @@ export interface GoalChatMessage {
   timestamp: string;
 }
 
+export interface GoalMemoryPhoto {
+  id: string;
+  mediaKey: string;
+  caption?: string;
+  addedAt: string;
+}
+
 export interface GoalNode {
   id: string;
   title: string;
@@ -67,6 +74,9 @@ export interface GoalNode {
   isPurpose?: boolean;
   isOrphan?: boolean; // Unmerged stray branch
   targetDate: string;
+  completed?: boolean;
+  completedDate?: string; // YYYY-MM-DD
+  memoryPhotos?: GoalMemoryPhoto[];
   appearance: GoalAppearance;
   milestones: TinyMilestone[];
   chatHistory: GoalChatMessage[];

@@ -43,6 +43,7 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
   const [holdProgress, setHoldProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number>(0);
+  const isDraggingRef = useRef<boolean>(false);
   const HOLD_MS = 1600;
 
   const stopHold = useCallback(() => {
@@ -52,9 +53,14 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
   }, []);
 
   const startHold = () => {
-    if (isLoaded || isLoadingThis) return;
+    if (isLoaded || isLoadingThis || isDraggingRef.current) return;
+    stopHold();
     startRef.current = performance.now();
     const tick = (now: number) => {
+      if (isDraggingRef.current) {
+        stopHold();
+        return;
+      }
       const p = Math.min(1, (now - startRef.current) / HOLD_MS);
       setHoldProgress(p);
       if (p >= 1) {
@@ -76,11 +82,20 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
     <motion.div
       draggable={!isLoaded && !isLoadingThis}
       onDragStart={(e) => {
+        isDraggingRef.current = true;
         const dt = (e as unknown as React.DragEvent).dataTransfer;
         if (dt) {
           dt.setData('text/plain', roll.id);
           dt.effectAllowed = 'move';
         }
+        stopHold();
+      }}
+      onDrag={() => {
+        if (!isDraggingRef.current) isDraggingRef.current = true;
+        if (rafRef.current) stopHold();
+      }}
+      onDragEnd={() => {
+        isDraggingRef.current = false;
         stopHold();
       }}
       animate={{
@@ -92,9 +107,13 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
     >
       <button
         type="button"
+        onMouseDown={stopHold}
         onMouseEnter={startHold}
         onMouseLeave={stopHold}
-        onFocus={startHold}
+        onFocus={(e) => {
+          // Only start hold timer on keyboard focus, not mouse click/drag focus
+          if (e.currentTarget.matches(':focus-visible')) startHold();
+        }}
         onBlur={stopHold}
         onClick={() => onTriggerLoad(roll.id)}
         aria-label={`Insert canister ${roll.title} into Projector Orb (${roll.frames.length} of ${MAX_FRAMES_PER_ROLL} items). Hold 1.6s, click, or drag to the Orb.`}
@@ -187,10 +206,19 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
 
   const [loadedRollId, setLoadedRollId] = useState<string | null>(null);
   const [loadingRollId, setLoadingRollId] = useState<string | null>(null);
+  const [orbPhase, setOrbPhase] = useState<'closed' | 'opening' | 'inserting' | 'closing'>('closed');
   const [isPlaying, setIsPlaying] = useState(false);
   const [frameIndex, setFrameIndex] = useState(0);
   const [orbDragOver, setOrbDragOver] = useState(false);
   const [reactionPulse, setReactionPulse] = useState(0);
+  const loadTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      loadTimersRef.current.forEach((id) => window.clearTimeout(id));
+      loadTimersRef.current = [];
+    };
+  }, []);
 
   const loadedRoll = filmRolls.find((r) => r.id === loadedRollId) ?? null;
   const activeFrame =
@@ -217,7 +245,7 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Load canister flying straight into the glowing retro-orange Orb
+  // 3-beat choreography: 1) Orb opens, 2) Canister glides in slowly, 3) Lid closes
   const triggerLoadRoll = useCallback(
     (rollId: string) => {
       if (loadingRollId || rollId === loadedRollId) return;
@@ -226,15 +254,33 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
 
       setIsPlaying(false);
       setLoadingRollId(rollId);
-      window.setTimeout(() => {
+      setOrbPhase('opening');
+
+      loadTimersRef.current.forEach((id) => window.clearTimeout(id));
+      loadTimersRef.current = [];
+
+      // Beat 2: after lid opens (380ms), canister glides slowly into the front chamber (1550ms)
+      const t1 = window.setTimeout(() => {
+        setOrbPhase('inserting');
+      }, 380);
+
+      // Beat 3: once canister is seated inside (1930ms), close the front lid smoothly (450ms)
+      const t2 = window.setTimeout(() => {
+        setOrbPhase('closing');
+      }, 1930);
+
+      // Finish sealing (2380ms) and start playback
+      const t3 = window.setTimeout(() => {
+        setOrbPhase('closed');
         setLoadedRollId(rollId);
         setFrameIndex(0);
         setIsPlaying(target.frames.length > 0);
         setReactionPulse((p) => p + 1);
-      }, 580);
-      window.setTimeout(() => {
         setLoadingRollId(null);
-      }, 880);
+        loadTimersRef.current = [];
+      }, 2380);
+
+      loadTimersRef.current = [t1, t2, t3];
     },
     [filmRolls, loadedRollId, loadingRollId]
   );
@@ -588,19 +634,31 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
                 <span className="absolute top-2.5 left-4 w-6 h-3.5 rounded-full bg-white/45 -rotate-28 blur-[1px] pointer-events-none" />
                 <span className="absolute top-5 left-3.5 w-2 h-2 rounded-full bg-white/55 pointer-events-none" />
 
-                {/* Front circular iris chamber — opens forward when dragging or loading a canister */}
+                {/* Front circular iris chamber — opens first, waits while canister enters, then closes */}
                 <motion.div
                   initial={false}
                   animate={{
-                    scale: loadingRollObj || orbDragOver ? 1 : loadedRoll ? 0.58 : 0.36,
-                    opacity: loadingRollObj || orbDragOver ? 1 : loadedRoll ? 0.92 : 0.25,
+                    scale:
+                      orbPhase === 'opening' || orbPhase === 'inserting' || orbDragOver
+                        ? 1
+                        : orbPhase === 'closing'
+                        ? 0.72
+                        : loadedRoll
+                        ? 0.58
+                        : 0.36,
+                    opacity:
+                      orbPhase === 'opening' || orbPhase === 'inserting' || orbPhase === 'closing' || orbDragOver
+                        ? 1
+                        : loadedRoll
+                        ? 0.92
+                        : 0.25,
                   }}
-                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
                   className="absolute inset-0 flex items-center justify-center pointer-events-none"
                 >
                   <div
                     className={`relative w-11 h-11 sm:w-13 sm:h-13 rounded-full overflow-hidden flex items-center justify-center border-2 transition-colors ${
-                      loadingRollObj || orbDragOver
+                      orbPhase === 'opening' || orbPhase === 'inserting' || orbPhase === 'closing' || orbDragOver
                         ? 'bg-[#120904] border-[#f8d47b] shadow-[inset_0_0_16px_rgba(242,185,73,0.75)]'
                         : 'bg-[#fff3cc]/20 border-[#fff3cc]/70'
                     }`}
@@ -608,34 +666,58 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
                     {/* Left & right parting front hatch doors */}
                     <motion.span
                       initial={false}
-                      animate={{ x: loadingRollObj || orbDragOver ? '-105%' : '0%' }}
-                      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                      animate={{
+                        x:
+                          orbPhase === 'opening' || orbPhase === 'inserting' || orbDragOver
+                            ? '-105%'
+                            : '0%',
+                      }}
+                      transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
                       className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#d95b1a] to-[#f07d34] border-r border-black/30"
                     />
                     <motion.span
                       initial={false}
-                      animate={{ x: loadingRollObj || orbDragOver ? '105%' : '0%' }}
-                      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                      animate={{
+                        x:
+                          orbPhase === 'opening' || orbPhase === 'inserting' || orbDragOver
+                            ? '105%'
+                            : '0%',
+                      }}
+                      transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
                       className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#c84d14] to-[#e9732c] border-l border-black/30"
                     />
                   </div>
                 </motion.div>
               </button>
 
-              {/* Front-Entry Canister Animation sliding directly into the open front of the Orb */}
+              {/* Front-Entry Canister Animation: waits while lid opens, then glides slowly inside before lid closes */}
               <AnimatePresence>
-                {loadingRollObj && (
+                {loadingRollObj && (orbPhase === 'opening' || orbPhase === 'inserting') && (
                   <motion.div
                     key={`front-insert-${loadingRollObj.id}`}
-                    initial={{ y: 74, x: 0, scale: 1.05, opacity: 1 }}
-                    animate={{ y: -12, x: 0, scale: 0.28, opacity: 0.15 }}
-                    exit={{ scale: 0.1, opacity: 0 }}
-                    transition={{ duration: 0.56, ease: [0.22, 1, 0.36, 1] }}
-                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-10 h-13 rounded-sm border border-[#f8d47b]/60 shadow-[0_0_24px_rgba(242,185,73,0.55)]"
+                    initial={{ y: 92, x: 0, scale: 1.05, opacity: 1 }}
+                    animate={
+                      orbPhase === 'opening'
+                        ? { y: 74, x: 0, scale: 1.02, opacity: 1 }
+                        : { y: -6, x: 0, scale: 0.28, opacity: 0.9 }
+                    }
+                    exit={{ scale: 0.14, opacity: 0 }}
+                    transition={
+                      orbPhase === 'opening'
+                        ? { duration: 0.36, ease: 'easeOut' }
+                        : { duration: 1.5, ease: [0.25, 0.1, 0.25, 1] }
+                    }
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-10 h-13 rounded-sm border border-[#f8d47b]/70 shadow-[0_0_24px_rgba(242,185,73,0.65)] overflow-hidden flex flex-col"
                     style={{
                       background: `linear-gradient(120deg, ${loadingRollObj.canisterColor} 0%, #241a13 100%)`,
                     }}
-                  />
+                  >
+                    <span className="h-2 w-full bg-[#1a1410] border-b border-white/15 shrink-0" />
+                    <span className="flex-1 flex items-center justify-center px-0.5">
+                      <span className="w-full h-3 rounded-[1px] bg-black/35 border-y border-white/20" />
+                    </span>
+                    <span className="h-2 w-full bg-[#14100d] border-t border-white/10 shrink-0" />
+                  </motion.div>
                 )}
               </AnimatePresence>
               {/* Curved Cream Cradle Base (matching the Loki Time Theater orb stand) */}

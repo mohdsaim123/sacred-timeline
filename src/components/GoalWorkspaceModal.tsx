@@ -1,8 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle,
+  Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   GitBranch,
   GitMerge,
   Plus,
@@ -14,15 +17,205 @@ import {
   X,
 } from 'lucide-react';
 import {
+  GoalMemoryPhoto,
   GoalNode,
   LifeRecord,
   SuggestedGoal,
   ThreePresetId,
 } from '../core/types';
-import { RankedGoal, createId, getDescendantGoalIds } from '../core/timelineMath';
+import {
+  RankedGoal,
+  createId,
+  getDescendantGoalIds,
+  isGoalMarkedComplete,
+} from '../core/timelineMath';
 import { ThreeModelBadge } from './ThreeModelBadge';
 import { sendGoalChatMessage, suggestGoalsWithAI } from '../services/aiClient';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
+
+interface MemoryPhotoTileProps {
+  photo: GoalMemoryPhoto;
+  resolveMedia: (key: string | undefined) => Promise<string | null>;
+  onOpen: () => void;
+  onDelete: () => void;
+}
+
+const MemoryPhotoTile: React.FC<MemoryPhotoTileProps> = ({
+  photo,
+  resolveMedia,
+  onOpen,
+  onDelete,
+}) => {
+  const url = useResolvedMediaUrl(photo.mediaKey, resolveMedia);
+  return (
+    <div className="relative group aspect-square rounded-xl overflow-hidden bg-[#18171c] border border-white/[0.1] hover:border-[#3ed486]/70 transition-colors">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={photo.caption ? `View memory: ${photo.caption}` : 'View memory photo'}
+        className="w-full h-full cursor-pointer block"
+      >
+        {url ? (
+          <img
+            src={url}
+            alt={photo.caption || 'Goal completion memory'}
+            referrerPolicy="no-referrer"
+            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+          />
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-[#66615a]">
+            <Camera className="w-5 h-5" />
+          </div>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete();
+        }}
+        aria-label="Delete memory photo"
+        className="absolute top-1.5 right-1.5 p-1 rounded-md bg-black/75 text-[#f0b4a2] hover:bg-[#d96226] hover:text-white opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+      >
+        <Trash2 className="w-3 h-3" />
+      </button>
+      {photo.caption && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/85 to-transparent text-[10px] text-[#f4f1ea] truncate">
+          {photo.caption}
+        </div>
+      )}
+    </div>
+  );
+};
+
+interface MemoryLightboxProps {
+  photos: GoalMemoryPhoto[];
+  activeIndex: number;
+  resolveMedia: (key: string | undefined) => Promise<string | null>;
+  onChangeIndex: (idx: number) => void;
+  onUpdateCaption: (photoId: string, caption: string) => void;
+  onDelete: (photoId: string) => void;
+  onClose: () => void;
+}
+
+const MemoryLightbox: React.FC<MemoryLightboxProps> = ({
+  photos,
+  activeIndex,
+  resolveMedia,
+  onChangeIndex,
+  onUpdateCaption,
+  onDelete,
+  onClose,
+}) => {
+  const safeIdx = Math.min(Math.max(0, activeIndex), Math.max(0, photos.length - 1));
+  const photo = photos[safeIdx];
+  const url = useResolvedMediaUrl(photo?.mediaKey, resolveMedia);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        onClose();
+      } else if (e.key === 'ArrowLeft' && photos.length > 1) {
+        onChangeIndex((safeIdx - 1 + photos.length) % photos.length);
+      } else if (e.key === 'ArrowRight' && photos.length > 1) {
+        onChangeIndex((safeIdx + 1) % photos.length);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onClose, onChangeIndex, photos.length, safeIdx]);
+
+  if (!photo) return null;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={onClose}
+      className="fixed inset-0 z-[80] bg-black/92 flex items-center justify-center p-4 md:p-8"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Goal memory photo viewer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-4xl bg-[#130f0c] border border-[#f2b949]/35 rounded-2xl overflow-hidden flex flex-col max-h-[90vh]"
+      >
+        <div className="px-5 py-3 border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="font-mono text-xs text-[#cabba7] tabular-nums">
+            Memory {safeIdx + 1} / {photos.length}
+            {photo.addedAt ? ` · Added ${photo.addedAt.slice(0, 10)}` : ''}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onDelete(photo.id)}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#f0b4a2] hover:bg-[#d96226] hover:text-white transition-colors cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Delete
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close memory viewer"
+              className="p-1.5 rounded-lg text-[#9a948a] hover:text-[#f4f1ea] hover:bg-white/[0.06] cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="relative flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden p-4">
+          {url ? (
+            <img
+              src={url}
+              alt={photo.caption || 'Goal completion memory'}
+              referrerPolicy="no-referrer"
+              className="max-w-full max-h-[64vh] object-contain rounded-lg"
+            />
+          ) : (
+            <div className="text-xs text-[#8f897e]">Loading photo...</div>
+          )}
+
+          {photos.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={() => onChangeIndex((safeIdx - 1 + photos.length) % photos.length)}
+                aria-label="Previous memory photo"
+                className="absolute left-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/70 border border-white/15 text-[#f4f1ea] hover:border-[#f2b949] cursor-pointer"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeIndex((safeIdx + 1) % photos.length)}
+                aria-label="Next memory photo"
+                className="absolute right-3 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/70 border border-white/15 text-[#f4f1ea] hover:border-[#f2b949] cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </>
+          )}
+        </div>
+
+        <div className="px-5 py-3 border-t border-white/[0.08]">
+          <input
+            type="text"
+            value={photo.caption || ''}
+            onChange={(e) => onUpdateCaption(photo.id, e.target.value)}
+            placeholder="Add a short memory caption..."
+            className="w-full px-3 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea] placeholder:text-[#66615a] focus:outline-none focus:border-[#e5a93c]"
+          />
+        </div>
+      </div>
+    </motion.div>
+  );
+};
 
 const THREE_PRESETS: { id: ThreePresetId; label: string }[] = [
   { id: 'orbital-core', label: 'Orbital Core' },
@@ -43,6 +236,7 @@ interface GoalWorkspaceModalProps {
   onUpdateGoal: (goalId: string, updater: (prev: GoalNode) => GoalNode) => void;
   onToggleMilestone: (goalId: string, milestoneId: string) => void;
   onAddChildGoal: (parentId: string, title: string, description: string, targetDate: string, milestones?: string[]) => void;
+  onGoalCompleted?: (title: string) => void;
   onPruneBranch: (goalId: string, title: string) => void;
   onResetFuture: () => void;
   onSelectGoal: (goalId: string) => void;
@@ -60,6 +254,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   onUpdateGoal,
   onToggleMilestone,
   onAddChildGoal,
+  onGoalCompleted,
   onPruneBranch,
   onResetFuture,
   onSelectGoal,
@@ -78,6 +273,8 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activeTab, setActiveTab] = useState<'editor' | 'branches'>('editor');
+  const [memoryViewerIndex, setMemoryViewerIndex] = useState<number | null>(null);
+  const [memoryUploading, setMemoryUploading] = useState(false);
 
   const mediaUrl = useResolvedMediaUrl(goal.appearance.mediaKey, resolveMedia);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -87,8 +284,81 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   }, [goal.chatHistory.length, chatLoading]);
 
   const childBranches = allGoals.filter((g) => g.parentId === goal.id);
-  const descendantCount = getDescendantGoalIds(allGoals, goal.id).size;
-  const mergeCandidates = allGoals.filter((g) => g.id !== goal.id);
+  const descendantIds = getDescendantGoalIds(allGoals, goal.id);
+  const descendantCount = descendantIds.size;
+  const isSelfCompleted = isGoalMarkedComplete(goal);
+  const unfinishedChildrenCount = allGoals.filter(
+    (g) => descendantIds.has(g.id) && !isGoalMarkedComplete(g)
+  ).length;
+  const memoryPhotos = goal.memoryPhotos ?? [];
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const handleToggleGoalComplete = () => {
+    if (isSelfCompleted) {
+      onUpdateGoal(goal.id, (prev) => ({
+        ...prev,
+        completed: false,
+        updatedAt: new Date().toISOString(),
+      }));
+    } else {
+      const nowIso = new Date().toISOString();
+      const dateStr = goal.completedDate || todayIso;
+      onUpdateGoal(goal.id, (prev) => ({
+        ...prev,
+        completed: true,
+        completedDate: prev.completedDate || dateStr,
+        milestones: prev.milestones.map((m) =>
+          m.completed ? m : { ...m, completed: true, completedAt: m.completedAt || nowIso }
+        ),
+        updatedAt: nowIso,
+      }));
+      onGoalCompleted?.(goal.title);
+    }
+  };
+
+  const handleMemoryPhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setMemoryUploading(true);
+    setUploadNotice(null);
+    try {
+      const added: GoalMemoryPhoto[] = [];
+      for (const file of files) {
+        const key = await onSaveMedia(file);
+        added.push({
+          id: createId('mem'),
+          mediaKey: key,
+          caption: '',
+          addedAt: new Date().toISOString(),
+        });
+      }
+      onUpdateGoal(goal.id, (prev) => ({
+        ...prev,
+        memoryPhotos: [...(prev.memoryPhotos ?? []), ...added],
+        updatedAt: new Date().toISOString(),
+      }));
+      setUploadNotice(`Added ${added.length} memory photo${added.length > 1 ? 's' : ''}.`);
+    } catch (err) {
+      setUploadNotice(err instanceof Error ? err.message : 'Failed to save memory photo.');
+    } finally {
+      setMemoryUploading(false);
+    }
+  };
+
+  const handleDeleteMemoryPhoto = (photoId: string) => {
+    onUpdateGoal(goal.id, (prev) => ({
+      ...prev,
+      memoryPhotos: (prev.memoryPhotos ?? []).filter((p) => p.id !== photoId),
+      updatedAt: new Date().toISOString(),
+    }));
+    setMemoryViewerIndex((curr) => {
+      if (curr === null) return null;
+      const nextLen = memoryPhotos.length - 1;
+      if (nextLen <= 0) return null;
+      return Math.min(curr, nextLen - 1);
+    });
+  };
 
   const handleAddMilestone = (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,6 +533,12 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                 {goal.isPurpose ? 'Rank 1 · The Purpose' : `Rank ${goal.rank}`}
                 <span aria-hidden="true"> · </span>
                 Target {goal.targetDate || 'TBD'}
+                {isSelfCompleted && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-[#7cf0b4]">Completed {goal.completedDate || todayIso}</span>
+                  </>
+                )}
                 <span aria-hidden="true"> · </span>
                 {completedCount}/{goal.milestones.length} steps complete
               </div>
@@ -359,33 +635,6 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                       className="w-full px-3.5 py-2.5 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea] font-mono tabular-nums focus:outline-none focus:border-[#e5a93c]"
                     />
                   </div>
-                  {!goal.isPurpose && (
-                    <div>
-                      <label className="block text-xs text-[#9a948a] mb-1.5" htmlFor="goal-merge-select">
-                        Converges / Merges Into
-                      </label>
-                      <select
-                        id="goal-merge-select"
-                        value={goal.mergeTargetId || ''}
-                        onChange={(e) =>
-                          onUpdateGoal(goal.id, (prev) => ({
-                            ...prev,
-                            mergeTargetId: e.target.value || null,
-                            isOrphan: !e.target.value,
-                            updatedAt: new Date().toISOString(),
-                          }))
-                        }
-                        className="w-full px-3.5 py-2.5 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea] focus:outline-none focus:border-[#e5a93c]"
-                      >
-                        <option value="">Unmerged (Orphan branch)</option>
-                        {mergeCandidates.map((cand) => (
-                          <option key={cand.id} value={cand.id}>
-                            Rank {cand.rank} · {cand.title}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
                 </div>
 
                 <div>
@@ -500,6 +749,50 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                   </form>
                 </div>
 
+                {/* Completion Memory Photos */}
+                <div className="pt-4 border-t border-white/[0.08] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#f4f1ea] flex items-center gap-2">
+                        <Camera className="w-4 h-4 text-[#7cf0b4]" />
+                        Completion Memories ({memoryPhotos.length})
+                      </h3>
+                      <p className="text-xs text-[#8f897e]">
+                        Save photos marking this goal’s journey or completion. Click any photo to view full size.
+                      </p>
+                    </div>
+                    <label className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#18241d] border border-[#2eb872]/50 hover:bg-[#2eb872] hover:text-[#0c0a09] text-[#7cf0b4] cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      {memoryUploading ? 'Uploading…' : 'Add Memory Photos'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleMemoryPhotosUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+
+                  {memoryPhotos.length > 0 ? (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                      {memoryPhotos.map((photo, idx) => (
+                        <MemoryPhotoTile
+                          key={photo.id}
+                          photo={photo}
+                          resolveMedia={resolveMedia}
+                          onOpen={() => setMemoryViewerIndex(idx)}
+                          onDelete={() => handleDeleteMemoryPhoto(photo.id)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-4 py-3 rounded-lg border border-dashed border-white/[0.12] text-xs text-[#7e786e]">
+                      No memory photos yet. Upload snapshots when you finish or hit a milestone here.
+                    </div>
+                  )}
+                </div>
+
                 {/* Custom Node Appearance (Round Photo vs 3D Avatar/Model) */}
                 <div className="pt-4 border-t border-white/[0.08] space-y-3">
                   <h3 className="text-sm font-semibold text-[#f4f1ea]">Timeline Node Appearance</h3>
@@ -567,52 +860,127 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                   {uploadNotice && <p className="text-xs text-[#e5a93c]">{uploadNotice}</p>}
                 </div>
 
-                {/* TVA Prune Action: Subgoal branch vs Rank 1 Purpose future reset */}
+                {/* Completion Control + TVA Prune Action */}
                 {!goal.isPurpose ? (
-                  <div className="pt-4 border-t border-[#d96226]/25 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-xs text-[#a69987]">
-                      Pruning removes this branch
-                      {descendantCount > 0 ? ` and ${descendantCount} nested sub-branch${descendantCount > 1 ? 'es' : ''}` : ''}.
-                    </span>
-                    {!confirmDelete ? (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDelete(true)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#29130c] border border-[#ef7835]/55 text-[#ffbe94] hover:bg-[#d96226] hover:text-[#fff8ef] transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <Scissors className="w-3.5 h-3.5" />
-                        Prune Branch
-                      </button>
-                    ) : (
-                      <div className="flex items-center gap-2">
+                  <div className="pt-4 border-t border-[#d96226]/25 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
-                          onClick={() => setConfirmDelete(false)}
-                          className="px-2.5 py-1.5 text-xs rounded-md text-[#b8ab98] hover:text-[#f4ece0] cursor-pointer"
+                          onClick={handleToggleGoalComplete}
+                          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                            isSelfCompleted
+                              ? 'bg-[#182c21] border-[#3ed486]/70 text-[#7cf0b4] hover:bg-[#223d2e]'
+                              : 'bg-[#1d2b23] border-[#2eb872]/50 text-[#f4ece0] hover:bg-[#2eb872] hover:text-[#0c0a09]'
+                          }`}
                         >
-                          Cancel
+                          <Check className="w-3.5 h-3.5" />
+                          {isSelfCompleted ? 'Completed' : 'Mark Completed'}
                         </button>
+
+                        {isSelfCompleted && (
+                          <label className="flex items-center gap-2 text-xs text-[#a69987]">
+                            <span>Completed on</span>
+                            <input
+                              type="date"
+                              aria-label="Completion date"
+                              value={goal.completedDate || todayIso}
+                              onChange={(e) =>
+                                onUpdateGoal(goal.id, (prev) => ({
+                                  ...prev,
+                                  completedDate: e.target.value,
+                                  updatedAt: new Date().toISOString(),
+                                }))
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-[#17161b] border border-[#3ed486]/45 text-xs font-mono tabular-nums text-[#f4f1ea] focus:outline-none focus:border-[#3ed486]"
+                            />
+                          </label>
+                        )}
+                      </div>
+
+                      {!confirmDelete ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            onClose();
-                            onPruneBranch(goal.id, goal.title);
-                          }}
-                          className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#d96226] text-[#fff8ef] hover:bg-[#ef7835] cursor-pointer"
+                          onClick={() => setConfirmDelete(true)}
+                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#29130c] border border-[#ef7835]/55 text-[#ffbe94] hover:bg-[#d96226] hover:text-[#fff8ef] transition-colors cursor-pointer whitespace-nowrap"
                         >
                           <Scissors className="w-3.5 h-3.5" />
-                          Confirm Prune
+                          Prune Branch
                         </button>
-                      </div>
-                    )}
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(false)}
+                            className="px-2.5 py-1.5 text-xs rounded-md text-[#b8ab98] hover:text-[#f4ece0] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onPruneBranch(goal.id, goal.title);
+                            }}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#d96226] text-[#fff8ef] hover:bg-[#ef7835] cursor-pointer"
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                            Confirm Prune
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#8f897e]">
+                      <span>
+                        {isSelfCompleted && unfinishedChildrenCount > 0
+                          ? `Complete ${unfinishedChildrenCount} nested sub-branch${unfinishedChildrenCount > 1 ? 'es' : ''} to auto-merge onto the parent timeline.`
+                          : isSelfCompleted
+                          ? `Auto-merged onto your Rank ${Math.max(1, goal.rank - 1)} timeline in chronological completion order.`
+                          : 'When completed (with no unfinished sub-branches), this goal merges automatically onto its parent timeline.'}
+                      </span>
+                      <span>
+                        Pruning removes this branch
+                        {descendantCount > 0 ? ` and ${descendantCount} nested sub-branch${descendantCount > 1 ? 'es' : ''}` : ''}.
+                      </span>
+                    </div>
                   </div>
                 ) : (
                   <div className="pt-4 border-t border-[#d96226]/30 space-y-3">
                     {!confirmDelete ? (
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <span className="text-xs text-[#a69987]">
-                          Reset only the future timeline from the Initial Point forward. Past life records stay 100% intact.
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={handleToggleGoalComplete}
+                            className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap border ${
+                              isSelfCompleted
+                                ? 'bg-[#182c21] border-[#3ed486]/70 text-[#7cf0b4] hover:bg-[#223d2e]'
+                                : 'bg-[#1d2b23] border-[#2eb872]/50 text-[#f4ece0] hover:bg-[#2eb872] hover:text-[#0c0a09]'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            {isSelfCompleted ? 'Completed' : 'Mark Completed'}
+                          </button>
+                          {isSelfCompleted && (
+                            <label className="flex items-center gap-2 text-xs text-[#a69987]">
+                              <span>Completed on</span>
+                              <input
+                                type="date"
+                                aria-label="Completion date"
+                                value={goal.completedDate || todayIso}
+                                onChange={(e) =>
+                                  onUpdateGoal(goal.id, (prev) => ({
+                                    ...prev,
+                                    completedDate: e.target.value,
+                                    updatedAt: new Date().toISOString(),
+                                  }))
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-[#17161b] border border-[#3ed486]/45 text-xs font-mono tabular-nums text-[#f4f1ea] focus:outline-none focus:border-[#3ed486]"
+                              />
+                            </label>
+                          )}
+                        </div>
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(true)}
@@ -876,6 +1244,28 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
           </div>
         </div>
       </motion.div>
+
+      <AnimatePresence>
+        {memoryViewerIndex !== null && memoryPhotos.length > 0 && (
+          <MemoryLightbox
+            photos={memoryPhotos}
+            activeIndex={memoryViewerIndex}
+            resolveMedia={resolveMedia}
+            onChangeIndex={setMemoryViewerIndex}
+            onUpdateCaption={(photoId, caption) =>
+              onUpdateGoal(goal.id, (prev) => ({
+                ...prev,
+                memoryPhotos: (prev.memoryPhotos ?? []).map((p) =>
+                  p.id === photoId ? { ...p, caption } : p
+                ),
+                updatedAt: new Date().toISOString(),
+              }))
+            }
+            onDelete={handleDeleteMemoryPhoto}
+            onClose={() => setMemoryViewerIndex(null)}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 };

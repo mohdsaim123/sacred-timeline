@@ -186,3 +186,129 @@ test('pruneSubgoalBranch removes target and all nested children while preserving
   assert.equal(afterReset.pastNodes.length, db.lifeRecords.length);
   assert.equal(afterReset.goalNodes.length, 0);
 });
+
+test('orders unfinished Rank 2 goals by targetDate and merges completed goals chronologically by completedDate', () => {
+  const base = createSeedDatabase();
+  const makeGoal = (id: string, title: string, targetDate: string, parentId = 'goal-purpose') => ({
+    id,
+    title,
+    description: '',
+    notes: '',
+    parentId,
+    mergeTargetId: parentId,
+    isPurpose: false,
+    isOrphan: false,
+    targetDate,
+    completed: false,
+    appearance: { type: '3d-preset' as const, presetId: 'orbital-core' as const, accentColor: '#f2b949' },
+    milestones: [{ id: `ms-${id}`, title: 'Step 1', completed: false }],
+    chatHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  });
+
+  const purpose = base.goals.find((g) => g.isPurpose)!;
+  const g1 = makeGoal('g1', 'Goal 1', '2027-03-01');
+  const g2 = makeGoal('g2', 'Goal 2', '2027-06-01');
+  const g3 = makeGoal('g3', 'Goal 3', '2027-09-01');
+
+  // Initially all unfinished -> ordered left-to-right by targetDate (g1 < g2 < g3)
+  const initial = computeTimelineLayout(base.lifeRecords, [purpose, g3, g1, g2], base.startingPoint);
+  const n1 = initial.goalNodes.find((n) => n.goal.id === 'g1')!;
+  const n2 = initial.goalNodes.find((n) => n.goal.id === 'g2')!;
+  const n3 = initial.goalNodes.find((n) => n.goal.id === 'g3')!;
+  assert.ok(n1.x < n2.x && n2.x < n3.x, 'unfinished Rank 2 nodes must be sorted by targetDate');
+
+  // Complete g1 (2025-10-01 — slots inside past history!) and g3 (2026-08-15 — after latest past record 2026-02-10)
+  // Leave g2 unfinished -> stays a curved branch
+  const updatedGoals = [
+    purpose,
+    { ...g1, completed: true, completedDate: '2025-10-01' },
+    g2,
+    { ...g3, completed: true, completedDate: '2026-08-15' },
+  ];
+  const after = computeTimelineLayout(base.lifeRecords, updatedGoals, base.startingPoint);
+  const after1 = after.goalNodes.find((n) => n.goal.id === 'g1')!;
+  const after2 = after.goalNodes.find((n) => n.goal.id === 'g2')!;
+  const after3 = after.goalNodes.find((n) => n.goal.id === 'g3')!;
+
+  assert.equal(after1.isConsolidatedOnSpine, true);
+  assert.equal(after1.y, after.centerY);
+  assert.equal(after3.isConsolidatedOnSpine, true);
+  assert.equal(after3.y, after.centerY);
+  assert.ok(!after2.isConsolidatedOnSpine, 'unfinished Goal 2 must remain a branch');
+  assert.ok(after1.x < after3.x, 'completed Goal 1 must appear before Goal 3 on the main spine');
+
+  // Check g1 (2025-10-01) slots between 2025-04 and 2026-02 past records
+  const past2025 = after.pastNodes.find((p) => p.record.startDate.startsWith('2025-04'))!;
+  const past2026 = after.pastNodes.find((p) => p.record.startDate.startsWith('2026-02'))!;
+  assert.ok(past2025.x < after1.x && after1.x < past2026.x, 'completed goal must interleave chronologically with life archive');
+  assert.equal(after.startingPointDate, '2026-08-15');
+  assert.ok(!after.branches.some((b) => b.id === 'out-g1' || b.id === 'merge-g1'));
+  assert.ok(!after.branches.some((b) => b.id === 'out-g3' || b.id === 'merge-g3'));
+  assert.ok(after.branches.some((b) => b.id === 'out-g2'));
+});
+
+test('hierarchical merging: completed Rank 3 merges onto Rank 2 curve; Rank 2 merges onto spine only when all children complete', () => {
+  const base = createSeedDatabase();
+  const purpose = base.goals.find((g) => g.isPurpose)!;
+  const r2 = {
+    id: 'r2',
+    title: 'Parent Rank 2',
+    description: '',
+    notes: '',
+    parentId: purpose.id,
+    mergeTargetId: purpose.id,
+    isPurpose: false,
+    targetDate: '2027-06-01',
+    completed: true,
+    completedDate: '2026-05-01',
+    appearance: { type: '3d-preset' as const, presetId: 'orbital-core' as const, accentColor: '#f2b949' },
+    milestones: [{ id: 'm-r2', title: 'Parent step', completed: true }],
+    chatHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+  const r3Done = {
+    ...r2,
+    id: 'r3-done',
+    title: 'Done Child',
+    parentId: 'r2',
+    mergeTargetId: 'r2',
+    completed: true,
+    completedDate: '2026-03-01',
+    milestones: [{ id: 'm-r3d', title: 'Done child step', completed: true }],
+  };
+  const r3Open = {
+    ...r2,
+    id: 'r3-open',
+    title: 'Open Child',
+    parentId: 'r2',
+    mergeTargetId: 'r2',
+    completed: false,
+    completedDate: undefined,
+    milestones: [{ id: 'm-r3o', title: 'Open child step', completed: false }],
+  };
+
+  // Even though r2 itself is marked complete, r3Open is still unfinished -> r2 stays branched, r3Done merges onto r2!
+  const partial = computeTimelineLayout(base.lifeRecords, [purpose, r2, r3Done, r3Open], base.startingPoint, { zoom: 0.65 });
+  const r2Pos = partial.goalNodes.find((n) => n.goal.id === 'r2')!;
+  const r3DonePos = partial.goalNodes.find((n) => n.goal.id === 'r3-done')!;
+  assert.ok(!r2Pos.isConsolidatedOnSpine, 'r2 must stay branched while r3-open is unfinished');
+  assert.equal(r3DonePos.isConsolidatedOnParent, true, 'completed r3-done must merge onto r2 branch curve');
+  assert.equal(r3DonePos.consolidatedParentId, 'r2');
+  assert.ok(!partial.branches.some((b) => b.id === 'out-r3-done' || b.id === 'merge-r3-done'));
+
+  // Now complete r3Open too -> whole r2 subtree is complete -> r2 merges onto Rank 1 main spine and children collapse inside it!
+  const allDone = computeTimelineLayout(
+    base.lifeRecords,
+    [purpose, r2, r3Done, { ...r3Open, completed: true, completedDate: '2026-04-01' }],
+    base.startingPoint,
+    { zoom: 0.65 }
+  );
+  const r2Final = allDone.goalNodes.find((n) => n.goal.id === 'r2')!;
+  assert.equal(r2Final.isConsolidatedOnSpine, true, 'r2 must merge onto main spine once all descendants complete');
+  assert.equal(r2Final.y, allDone.centerY);
+  assert.ok(!allDone.goalNodes.some((n) => n.goal.id === 'r3-done'));
+  assert.ok(!allDone.goalNodes.some((n) => n.goal.id === 'r3-open'));
+});

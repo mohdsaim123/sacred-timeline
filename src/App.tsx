@@ -162,19 +162,25 @@ export default function App() {
         ...prev,
         goals: prev.goals.map((g) => {
           if (g.id !== goalId) return g;
+          const nextMilestones = g.milestones.map((m) => {
+            if (m.id !== milestoneId) return m;
+            const nextCompleted = !m.completed;
+            if (nextCompleted) unlockedTitle = m.title;
+            return {
+              ...m,
+              completed: nextCompleted,
+              completedAt: nextCompleted ? new Date().toISOString() : undefined,
+            };
+          });
+          const allDone = nextMilestones.length > 0 && nextMilestones.every((m) => m.completed);
           return {
             ...g,
+            completed: allDone,
+            completedDate: allDone
+              ? g.completedDate || new Date().toISOString().slice(0, 10)
+              : g.completedDate,
             updatedAt: new Date().toISOString(),
-            milestones: g.milestones.map((m) => {
-              if (m.id !== milestoneId) return m;
-              const nextCompleted = !m.completed;
-              if (nextCompleted) unlockedTitle = m.title;
-              return {
-                ...m,
-                completed: nextCompleted,
-                completedAt: nextCompleted ? new Date().toISOString() : undefined,
-              };
-            }),
+            milestones: nextMilestones,
           };
         }),
       }));
@@ -199,6 +205,8 @@ export default function App() {
         isPurpose: false,
         isOrphan: false,
         targetDate: targetDate || '2027-12-01',
+        completed: false,
+        memoryPhotos: [],
         appearance: {
           type: '3d-preset',
           presetId: 'orbital-core',
@@ -234,6 +242,8 @@ export default function App() {
       mergeTargetId: null,
       isPurpose: true,
       targetDate: '2030-01-01',
+      completed: false,
+      memoryPhotos: [],
       appearance: {
         type: '3d-preset',
         presetId: 'monolith-prism',
@@ -544,6 +554,7 @@ export default function App() {
             onAddChildGoal={(parentId, title, description, targetDate, ms) => {
               handleAddGoal(parentId, title, description, targetDate, ms);
             }}
+            onGoalCompleted={(title) => triggerCelebration(title)}
             onPruneBranch={handlePruneBranch}
             onResetFuture={handleResetFuture}
             onSelectGoal={(id) => setSelectedGoalId(id)}

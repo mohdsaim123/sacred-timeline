@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Camera,
   ChevronDown,
   Compass,
   GitMerge,
@@ -127,6 +128,17 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
           <span className="font-display text-sm font-semibold text-[#f8d47b]">{goal.rank}</span>
         )}
       </button>
+
+      {/* Subtle camera badge when memory photos are attached */}
+      {(goal.memoryPhotos?.length ?? 0) > 0 && (
+        <span
+          title={`${goal.memoryPhotos!.length} memory photo${goal.memoryPhotos!.length > 1 ? 's' : ''}`}
+          className="pointer-events-none absolute -top-2 -left-2 z-20 flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#131f18] border border-[#3ed486]/65 text-[9.5px] font-mono text-[#7cf0b4]"
+        >
+          <Camera className="w-2.5 h-2.5" />
+          {goal.memoryPhotos!.length}
+        </span>
+      )}
 
       {/* Quick TVA Prune action on hover/focus for any subgoal (Rank 2+) */}
       {!goal.isPurpose && (
@@ -668,20 +680,127 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             </div>
           )}
 
-          {/* Visible Goal Nodes (semantic zoom controlled) */}
+          {/* Visible Goal Nodes (completed Rank 2 fuse onto main spine; completed Rank n>=3 fuse onto Rank n-1 curve) */}
           <AnimatePresence>
-            {layout.goalNodes.map((pos) => (
-              <GoalNodeButton
-                key={pos.goal.id}
-                pos={pos}
-                isSelected={selectedGoalId === pos.goal.id}
-                isFocusedBranch={focusedBranchId === pos.goal.id}
-                onSelect={onSelectGoal}
-                onExpandBranch={focusBranch}
-                onPruneBranch={onPruneBranch}
-                resolveMedia={resolveMedia}
-              />
-            ))}
+            {layout.goalNodes.map((pos) => {
+              const photoCount = pos.goal.memoryPhotos?.length ?? 0;
+              if (pos.isConsolidatedOnSpine) {
+                const doneCount = pos.goal.milestones.filter((m) => m.completed).length;
+                const totalCount = pos.goal.milestones.length;
+                const side = pos.spineSide || 'top';
+                const displayDate = (pos.effectiveDate || pos.goal.completedDate || pos.goal.targetDate || '').slice(0, 7) || 'Done';
+                return (
+                  <motion.div
+                    key={pos.goal.id}
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ left: pos.x, top: layout.centerY, scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.4, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 180, damping: 20 }}
+                    style={{ left: pos.x, top: layout.centerY }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-10"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectGoal(pos.goal.id)}
+                      className="relative flex items-center justify-center cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#3ed486] rounded-full"
+                      aria-label={`Completed goal on main timeline: ${pos.goal.title}`}
+                    >
+                      {/* Clean glowing completed dot directly centered on the main golden spine */}
+                      <span
+                        className={`w-5 h-5 rounded-full bg-[#120e0b] border-[2.5px] transition-all group-hover:scale-125 ${
+                          selectedGoalId === pos.goal.id
+                            ? 'border-[#f8d47b] bg-[#2eb872] shadow-[0_0_20px_rgba(62,212,134,0.85)]'
+                            : 'border-[#3ed486] shadow-[0_0_16px_rgba(62,212,134,0.65)] group-hover:bg-[#2eb872] group-hover:border-[#9df5c8]'
+                        }`}
+                      />
+
+                      {/* Clean alternating above/below label matching past milestone styling */}
+                      <span
+                        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 w-[178px] text-center ${
+                          side === 'top' ? 'bottom-[calc(100%+20px)]' : 'top-[calc(100%+20px)]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center justify-center gap-1.5 font-mono text-[13px] font-medium text-[#7cf0b4] tabular-nums">
+                          <span>{displayDate}{totalCount > 0 ? ` · ${doneCount}/${totalCount}` : ''}</span>
+                          {photoCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[11px] text-[#f8d47b]">
+                              <Camera className="w-3 h-3" />
+                              {photoCount}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[14.5px] leading-snug font-medium text-[#f4ece0] line-clamp-2 group-hover:text-white">
+                          {pos.goal.title}
+                        </span>
+                      </span>
+                    </button>
+                  </motion.div>
+                );
+              }
+              if (pos.isConsolidatedOnParent) {
+                const side = pos.spineSide || 'top';
+                const displayDate = (pos.effectiveDate || pos.goal.completedDate || pos.goal.targetDate || '').slice(0, 7) || 'Done';
+                return (
+                  <motion.div
+                    key={pos.goal.id}
+                    initial={{ scale: 0.4, opacity: 0 }}
+                    animate={{ left: pos.x, top: pos.y, scale: 1, opacity: 1 }}
+                    exit={{ scale: 0.4, opacity: 0 }}
+                    transition={{ type: 'spring', stiffness: 180, damping: 20 }}
+                    style={{ left: pos.x, top: pos.y }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 z-15"
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectGoal(pos.goal.id);
+                      }}
+                      className="relative flex items-center justify-center cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#3ed486] rounded-full"
+                      aria-label={`Completed Rank ${pos.goal.rank} goal merged onto parent branch: ${pos.goal.title}`}
+                    >
+                      <span
+                        className={`w-4 h-4 rounded-full bg-[#120e0b] border-2 transition-all group-hover:scale-125 ${
+                          selectedGoalId === pos.goal.id
+                            ? 'border-[#f8d47b] bg-[#2eb872] shadow-[0_0_16px_rgba(62,212,134,0.85)]'
+                            : 'border-[#3ed486] shadow-[0_0_12px_rgba(62,212,134,0.6)] group-hover:bg-[#2eb872] group-hover:border-[#9df5c8]'
+                        }`}
+                      />
+                      <span
+                        className={`pointer-events-none absolute left-1/2 -translate-x-1/2 w-[150px] text-center ${
+                          side === 'top' ? 'bottom-[calc(100%+12px)]' : 'top-[calc(100%+12px)]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center justify-center gap-1 font-mono text-[10.5px] font-medium text-[#7cf0b4] tabular-nums">
+                          <span>{displayDate} · R{pos.goal.rank}</span>
+                          {photoCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5 text-[#f8d47b]">
+                              <Camera className="w-2.5 h-2.5" />
+                              {photoCount}
+                            </span>
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-[12px] leading-tight font-medium text-[#f4ece0] line-clamp-2 group-hover:text-white">
+                          {pos.goal.title}
+                        </span>
+                      </span>
+                    </button>
+                  </motion.div>
+                );
+              }
+              return (
+                <GoalNodeButton
+                  key={pos.goal.id}
+                  pos={pos}
+                  isSelected={selectedGoalId === pos.goal.id}
+                  isFocusedBranch={focusedBranchId === pos.goal.id}
+                  onSelect={onSelectGoal}
+                  onExpandBranch={focusBranch}
+                  onPruneBranch={onPruneBranch}
+                  resolveMedia={resolveMedia}
+                />
+              );
+            })}
           </AnimatePresence>
         </div>
 
