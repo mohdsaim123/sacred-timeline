@@ -243,6 +243,7 @@ export function createSeedDatabase(): LifeDatabase {
             mimeType: 'image/jpeg',
             caption: '1/30s handheld at f/2 · amber lanterns bouncing off wet stone.',
             capturedAt: '2026-05-14T19:42:00Z',
+            photoEffect: 'old-film',
           },
           {
             id: 'fr-t2',
@@ -252,6 +253,7 @@ export function createSeedDatabase(): LifeDatabase {
             mimeType: 'image/jpeg',
             caption: 'First sunlight hitting the linen floor plan before the symposium.',
             capturedAt: '2026-05-15T07:18:00Z',
+            photoEffect: 'digicam',
           },
           {
             id: 'fr-t3',
@@ -261,6 +263,7 @@ export function createSeedDatabase(): LifeDatabase {
             mimeType: 'image/jpeg',
             caption: 'Early fog rolling across the headland turn.',
             capturedAt: '2026-05-16T06:09:00Z',
+            photoEffect: 'none',
           },
         ],
       },
@@ -269,7 +272,7 @@ export function createSeedDatabase(): LifeDatabase {
         title: 'Pacific Fog Study',
         theme: 'Golden hour cliffs & quiet horizons · Gold 200',
         date: '2026-08-22',
-        canisterColor: '#c45b43',
+        canisterColor: '#d96226',
         createdAt: now,
         frames: [
           {
@@ -280,6 +283,7 @@ export function createSeedDatabase(): LifeDatabase {
             mimeType: 'image/jpeg',
             caption: 'Coastal mist lifting around the campervan bend.',
             capturedAt: '2026-08-22T06:15:00Z',
+            photoEffect: 'old-film',
           },
           {
             id: 'fr-c2',
@@ -289,6 +293,7 @@ export function createSeedDatabase(): LifeDatabase {
             mimeType: 'image/jpeg',
             caption: 'Long exposure 8s at dusk above the marine layer.',
             capturedAt: '2026-08-22T20:24:00Z',
+            photoEffect: 'digicam',
           },
         ],
       },

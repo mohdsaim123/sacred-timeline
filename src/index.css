@@ -7,19 +7,32 @@
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
+:root {
+  --tva-obsidian: #0c0a09;
+  --tva-espresso: #15110e;
+  --tva-surface: #1b1511;
+  --tva-orange: #d96226;
+  --tva-orange-bright: #ef7835;
+  --tva-gold: #f2b949;
+  --tva-gold-bright: #f8d47b;
+  --tva-emerald: #2eb872;
+  --tva-cream: #f4ece0;
+  --tva-muted: #a69987;
+}
+
 @layer base {
   html {
-    background-color: #0b0b0d;
-    color: #f4f1ea;
+    background-color: #0c0a09;
+    color: #f4ece0;
     font-family: var(--font-sans);
     scroll-behavior: smooth;
   }
 
   body {
     overflow-x: hidden;
-    background-color: #0b0b0d;
-    color: #f4f1ea;
-    letter-spacing: 0.005em;
+    background-color: #0c0a09;
+    color: #f4ece0;
+    letter-spacing: 0.008em;
   }
 
   .tabular-nums {
@@ -27,21 +40,164 @@
   }
 }
 
-/* Subtle organic film-grain overlay for camera darkroom depth */
-.darkroom-surface {
-  background-color: #0f0e11;
+/* TVA Sacred Timeline cosmic warm-obsidian backdrop with subtle gold & emerald atmosphere */
+.cosmic-canvas {
+  background-color: #0b0908;
   background-image:
-    radial-gradient(ellipse at 25% 20%, rgba(229, 169, 60, 0.065), transparent 55%),
-    radial-gradient(ellipse at 80% 75%, rgba(255, 255, 255, 0.03), transparent 50%),
-    linear-gradient(180deg, #0b0b0d 0%, #121114 48%, #0d0c0f 100%);
+    radial-gradient(ellipse at 54% 50%, rgba(242, 185, 73, 0.095) 0%, rgba(217, 98, 38, 0.03) 34%, transparent 68%),
+    radial-gradient(circle at 86% 50%, rgba(248, 212, 123, 0.13) 0%, rgba(217, 98, 38, 0.035) 26%, transparent 45%),
+    radial-gradient(circle at 22% 50%, rgba(46, 184, 114, 0.06) 0%, transparent 34%),
+    repeating-linear-gradient(
+      90deg,
+      transparent 0px,
+      transparent 119px,
+      rgba(244, 236, 224, 0.018) 120px
+    );
 }
 
-.cosmic-canvas {
-  background-color: #09090b;
+/* Subtle 1970s TVA CRT scanline texture for analog monitors & theater screen */
+.tva-crt-overlay {
   background-image:
-    radial-gradient(ellipse at 50% 50%, rgba(229, 169, 60, 0.075) 0%, rgba(229, 169, 60, 0.015) 38%, transparent 72%),
-    radial-gradient(circle at 86% 50%, rgba(242, 193, 90, 0.11) 0%, transparent 32%),
-    radial-gradient(circle at 14% 25%, rgba(255, 255, 255, 0.025) 0%, transparent 28%);
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.22) 0px,
+      rgba(0, 0, 0, 0.22) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+}
+
+/* Time Theater brutalist paneled wall inspired by 1970s TVA architecture */
+.tva-theater-wall {
+  background-color: #130f0c;
+  background-image:
+    radial-gradient(ellipse at 50% 18%, rgba(242, 185, 73, 0.12) 0%, rgba(217, 98, 38, 0.05) 36%, transparent 72%),
+    linear-gradient(
+      118deg,
+      transparent 0%,
+      transparent 28%,
+      rgba(244, 228, 198, 0.055) 28.2%,
+      rgba(244, 228, 198, 0.018) 44%,
+      transparent 44.3%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 226, 190, 0.025) 0px,
+      rgba(255, 226, 190, 0.025) 1px,
+      transparent 1px,
+      transparent 68px
+    ),
+    linear-gradient(180deg, #0e0b09 0%, #19130f 55%, #0f0b09 100%);
+}
+
+/* Glossy retro-orange spherical TVA Projector Orb */
+.tva-orb-sphere {
+  background:
+    radial-gradient(circle at 31% 24%, #ffb27a 0%, #f16a24 24%, #c94613 62%, #6d1f07 100%);
+  box-shadow:
+    inset -12px -18px 28px rgba(48, 10, 0, 0.7),
+    inset 8px 10px 20px rgba(255, 212, 173, 0.42),
+    0 18px 42px rgba(0, 0, 0, 0.75);
+}
+
+.tva-orb-sphere-active {
+  background:
+    radial-gradient(circle at 32% 24%, #fff0c2 0%, #ff8c3a 22%, #e05218 58%, #7a2208 100%);
+  box-shadow:
+    inset -10px -16px 26px rgba(64, 14, 0, 0.6),
+    inset 8px 10px 22px rgba(255, 236, 186, 0.58),
+    0 0 46px rgba(239, 120, 53, 0.6),
+    0 18px 42px rgba(0, 0, 0, 0.8);
+}
+
+/* Per-photo retro filters (strictly applied to photos, never videos) */
+.photo-effect-digicam {
+  filter: contrast(1.14) saturate(1.18) brightness(1.04);
+}
+
+.photo-effect-old-film {
+  filter: sepia(0.28) contrast(1.08) saturate(0.9) brightness(0.98);
+}
+
+/* Subtle analog film flicker for old-film photos */
+@keyframes oldFilmFlicker {
+  0%, 100% { opacity: 0.96; }
+  25% { opacity: 1; }
+  50% { opacity: 0.93; }
+  75% { opacity: 0.99; }
+}
+
+.old-film-flicker {
+  animation: oldFilmFlicker 2.4s steps(8, end) infinite;
+}
+
+/* Subtle grain pattern overlay for photo effects */
+.grain-overlay {
+  background-image:
+    radial-gradient(rgba(255, 240, 210, 0.14) 0.75px, transparent 0.75px),
+    radial-gradient(rgba(0, 0, 0, 0.25) 0.75px, transparent 0.75px);
+  background-size: 4px 4px;
+  background-position: 0 0, 2px 2px;
+}
+
+/* Lightweight CSS idle animations for miniature TVA characters */
+@keyframes lokiIdleBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+}
+
+@keyframes lokiWaveArm {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-14deg); }
+}
+
+@keyframes theaterMobiusIdle {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-2px) rotate(1.5deg); }
+}
+
+@keyframes theaterMobiusWatch {
+  0%, 100% { transform: translateY(0px) rotate(-1deg); }
+  50% { transform: translateY(-3px) rotate(3deg); }
+}
+
+@keyframes theaterLokiIdle {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-2px) rotate(-1.5deg); }
+}
+
+@keyframes theaterLokiWatch {
+  0%, 100% { transform: translateY(0px) rotate(1deg); }
+  50% { transform: translateY(-3.5px) rotate(-3deg); }
+}
+
+.tva-loki-idle {
+  animation: lokiIdleBob 2.8s ease-in-out infinite;
+}
+
+.tva-loki-wave {
+  transform-origin: 21px 44px;
+  animation: lokiWaveArm 2.2s ease-in-out infinite;
+}
+
+.tva-mobius-idle {
+  transform-origin: bottom center;
+  animation: theaterMobiusIdle 3.6s ease-in-out infinite;
+}
+
+.tva-mobius-watch {
+  transform-origin: bottom center;
+  animation: theaterMobiusWatch 2.6s ease-in-out infinite;
+}
+
+.tva-theater-loki-idle {
+  transform-origin: bottom center;
+  animation: theaterLokiIdle 3.2s ease-in-out infinite;
+}
+
+.tva-theater-loki-watch {
+  transform-origin: bottom center;
+  animation: theaterLokiWatch 2.4s ease-in-out infinite;
 }
 
 /* Custom sleek desktop scrollbars */
@@ -50,38 +206,27 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0d0d10;
+  background: #0d0a08;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(244, 241, 234, 0.16);
+  background: rgba(242, 185, 73, 0.22);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(229, 169, 60, 0.45);
-}
-
-/* Leatherette texture for analog film camera body */
-.camera-leatherette {
-  background-color: #161518;
-  background-image:
-    radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 0),
-    radial-gradient(rgba(0, 0, 0, 0.55) 1px, transparent 0);
-  background-size: 6px 6px;
-  background-position: 0 0, 3px 3px;
-}
-
-.camera-brushed-metal {
-  background: linear-gradient(
-    180deg,
-    #3a3836 0%,
-    #282625 22%,
-    #1f1d1c 58%,
-    #2d2b29 100%
-  );
+  background: rgba(239, 120, 53, 0.58);
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+  .old-film-flicker,
+  .tva-loki-idle,
+  .tva-loki-wave,
+  .tva-mobius-idle,
+  .tva-mobius-watch,
+  .tva-theater-loki-idle,
+  .tva-theater-loki-watch {
+    animation: none;
   }
 }

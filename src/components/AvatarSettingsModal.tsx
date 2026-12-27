@@ -65,7 +65,7 @@ export const AvatarSettingsModal: React.FC<AvatarSettingsModalProps> = ({
         animate={{ opacity: 1, scale: 1 }}
         exit={{ opacity: 0, scale: 0.97 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-[#101014] border border-white/[0.1] rounded-2xl overflow-hidden"
+        className="w-full max-w-md bg-[#130f0c] border border-[#d96226]/30 rounded-2xl overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <h2 className="font-display text-lg font-semibold text-[#f4f1ea]">Timeline Avatar</h2>

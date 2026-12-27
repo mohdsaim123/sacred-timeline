@@ -12,7 +12,7 @@ export interface PositionedPastNode {
   record: LifeRecord;
   x: number;
   y: number;
-  side: 'top' | 'bottom';
+  side: 'top' | 'bottom'; // Label side only; node marker always sits on centerY
 }
 
 export interface PositionedGoalNode {
@@ -21,6 +21,7 @@ export interface PositionedGoalNode {
   y: number;
   radius: number;
   branchLevel: number; // 0 for Purpose, 1 for Rank 2, etc.
+  hiddenChildCount: number; // Count of nested children currently hidden by semantic zoom
 }
 
 export interface BranchCurve {
@@ -199,22 +200,102 @@ export function formatFrameCounter(index: number, total: number, max = MAX_FRAME
   return `${String(current).padStart(2, '0')} / ${String(denom).padStart(2, '0')}`;
 }
 
+export interface SemanticZoomOptions {
+  /** Current canvas zoom level. When omitted, all ranks are rendered (full layout). */
+  zoom?: number;
+  /** Optional focused Rank 2+ branch whose direct/nested children stay revealed even when zoomed out. */
+  focusedBranchId?: string | null;
+}
+
+/**
+ * Returns the maximum visible hierarchy rank for a given semantic zoom level.
+ * Default / zoomed out (< 0.90): Rank 1 (Purpose) + Rank 2 (Primary Subgoals) only.
+ * Zoomed in (>= 0.90): reveals Rank 3 subgoals.
+ * Deep zoom (>= 1.15): reveals Rank 4+ nested subgoals.
+ */
+export function getMaxVisibleRankForZoom(zoom: number): number {
+  if (zoom >= 1.15) return Number.POSITIVE_INFINITY;
+  if (zoom >= 0.9) return 3;
+  return 2;
+}
+
+/**
+ * Collects all descendant goal IDs recursively under a root goal ID.
+ */
+export function getDescendantGoalIds(goals: GoalNode[], rootId: string): Set<string> {
+  const descendants = new Set<string>();
+  const childrenByParent = new Map<string, string[]>();
+  for (const g of goals) {
+    if (!g.parentId) continue;
+    const list = childrenByParent.get(g.parentId) ?? [];
+    list.push(g.id);
+    childrenByParent.set(g.parentId, list);
+  }
+  const stack = [...(childrenByParent.get(rootId) ?? [])];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (descendants.has(id)) continue;
+    descendants.add(id);
+    const next = childrenByParent.get(id);
+    if (next) stack.push(...next);
+  }
+  return descendants;
+}
+
+/**
+ * TVA Prune Branch: removes a subgoal and all of its nested child sub-branches.
+ * Refuses to prune the Rank 1 Purpose directly (use resetFutureTimeline instead).
+ */
+export function pruneSubgoalBranch(goals: GoalNode[], targetGoalId: string): {
+  remaining: GoalNode[];
+  prunedIds: string[];
+} {
+  const target = goals.find((g) => g.id === targetGoalId);
+  if (!target || target.isPurpose) {
+    return { remaining: goals, prunedIds: [] };
+  }
+  const toRemove = getDescendantGoalIds(goals, targetGoalId);
+  toRemove.add(targetGoalId);
+
+  const remaining = goals
+    .filter((g) => !toRemove.has(g.id))
+    .map((g) => ({
+      ...g,
+      mergeTargetId: g.mergeTargetId && toRemove.has(g.mergeTargetId) ? null : g.mergeTargetId,
+    }));
+
+  return {
+    remaining,
+    prunedIds: Array.from(toRemove),
+  };
+}
+
+/**
+ * TVA Prune Purpose / Reset Future Timeline:
+ * Clears all future goals (Purpose + all branches) while leaving past Life Archive untouched.
+ */
+export function resetFutureTimeline(): GoalNode[] {
+  return [];
+}
+
 /**
  * Pure layout solver producing the full Sacred Timeline coordinate geometry & Bézier curves.
- * Guarantees organic branching from Starting Point -> Rank 2 -> Rank 3+ -> merging back into Purpose.
+ * Past records sit strictly along the single thick luminous line (y = centerY) in chronological order.
  */
 export function computeTimelineLayout(
   lifeRecords: LifeRecord[],
   goals: GoalNode[],
-  startingPointConfig: StartingPointConfig
+  startingPointConfig: StartingPointConfig,
+  semanticOptions?: SemanticZoomOptions
 ): TimelineLayout {
   const centerY = 390;
   const height = 780;
   const pastStartX = 140;
 
   const sortedPast = [...lifeRecords].sort((a, b) => a.startDate.localeCompare(b.startDate));
-  const pastSpacing = Math.max(108, Math.min(132, sortedPast.length > 0 ? 640 / sortedPast.length : 120));
-  const startingPointX = Math.max(580, pastStartX + sortedPast.length * pastSpacing + 100);
+  // Generous horizontal spacing so timestamps + titles stay cleanly legible directly along the single thick line
+  const pastSpacing = sortedPast.length > 0 ? Math.max(152, Math.min(185, 860 / sortedPast.length)) : 160;
+  const startingPointX = Math.max(540, pastStartX + Math.max(0, sortedPast.length - 1) * pastSpacing + 165);
 
   const ranked = computeGoalRanks(goals);
   const purpose = ranked.find((g) => g.isPurpose) ?? null;
@@ -223,26 +304,55 @@ export function computeTimelineLayout(
   // Determine vertical spread multiplier — shrinks smoothly as branches consolidate toward the golden spine
   const spreadFactor = 1 - consolidationRatio * 0.42;
 
-  const maxRank = ranked.reduce((acc, g) => Math.max(acc, g.rank), 2);
-  const futureSpan = Math.max(1140, maxRank * 320 + 240);
-  const purposeX = startingPointX + futureSpan;
-  const width = purposeX + 200;
+  const maxVisibleRank =
+    semanticOptions?.zoom !== undefined
+      ? getMaxVisibleRankForZoom(semanticOptions.zoom)
+      : Number.POSITIVE_INFINITY;
+  const focusedId = semanticOptions?.focusedBranchId ?? null;
+  const focusedDescendants = focusedId ? getDescendantGoalIds(goals, focusedId) : new Set<string>();
 
-  // Position past milestones chronologically left of Starting Point
+  const isGoalVisible = (g: RankedGoal): boolean => {
+    if (g.isPurpose || g.isUnmerged) return true;
+    if (g.rank <= maxVisibleRank) return true;
+    if (focusedId && (g.id === focusedId || focusedDescendants.has(g.id))) return true;
+    return false;
+  };
+
+  const visibleRanked = ranked.filter(isGoalVisible);
+  const visibleIds = new Set(visibleRanked.map((g) => g.id));
+
+  const hiddenChildCounts = new Map<string, number>();
+  for (const g of ranked) {
+    if (g.isPurpose) continue;
+    const desc = getDescendantGoalIds(goals, g.id);
+    let hidden = 0;
+    for (const id of desc) {
+      if (!visibleIds.has(id)) hidden += 1;
+    }
+    hiddenChildCounts.set(g.id, hidden);
+  }
+
+  const maxRank = ranked.reduce((acc, g) => Math.max(acc, g.rank), 2);
+  const futureSpan = goals.length === 0 ? 520 : Math.max(1080, Math.min(1480, maxRank * 300 + 240));
+  const purposeX = startingPointX + futureSpan;
+  const width = purposeX + 220;
+
+  // Position ALL past milestones strictly along the single thick luminous line (y = centerY)
   const pastNodes: PositionedPastNode[] = sortedPast.map((record, i) => {
     const t = sortedPast.length > 1 ? i / (sortedPast.length - 1) : 0.5;
-    const x = pastStartX + t * (startingPointX - pastStartX - 115);
+    const x =
+      sortedPast.length > 1
+        ? pastStartX + t * (startingPointX - pastStartX - 145)
+        : (pastStartX + startingPointX - 115) / 2;
     const side: 'top' | 'bottom' = i % 2 === 0 ? 'top' : 'bottom';
-    const tierOffset = i % 3 === 1 ? 116 : i % 3 === 2 ? 176 : 80;
-    const y = side === 'top' ? centerY - tierOffset : centerY + tierOffset;
-    return { record, x, y, side };
+    return { record, x, y: centerY, side };
   });
 
-  // Position future goal nodes grouped by hierarchy rank
+  // Position visible future goal nodes grouped by hierarchy rank
   const goalMap = new Map<string, PositionedGoalNode>();
-  const rank2Goals = ranked.filter((g) => !g.isPurpose && g.rank === 2 && !g.isUnmerged);
-  const orphanGoals = ranked.filter((g) => !g.isPurpose && g.isUnmerged);
-  const deeperGoals = ranked.filter((g) => !g.isPurpose && g.rank >= 3 && !g.isUnmerged);
+  const rank2Goals = visibleRanked.filter((g) => !g.isPurpose && g.rank === 2 && !g.isUnmerged);
+  const orphanGoals = visibleRanked.filter((g) => !g.isPurpose && g.isUnmerged);
+  const deeperGoals = visibleRanked.filter((g) => !g.isPurpose && g.rank >= 3 && !g.isUnmerged);
 
   // Place Purpose (Rank 1) at far right on the central spine
   if (purpose) {
@@ -252,24 +362,29 @@ export function computeTimelineLayout(
       y: centerY,
       radius: 56,
       branchLevel: 0,
+      hiddenChildCount: hiddenChildCounts.get(purpose.id) ?? 0,
     });
   }
 
-  // Place Rank 2 primary subgoals symmetrically fanning outward along top/bottom arcs
-  const r2BaseSpread = 185 * spreadFactor;
+  // Place Rank 2 primary subgoals symmetrically fanning outward along clean top/bottom arcs
+  const r2BaseSpread = 162 * spreadFactor;
   rank2Goals.forEach((goal, idx) => {
     const sign = idx % 2 === 0 ? -1 : 1;
     const pairIdx = Math.floor(idx / 2);
     const laneOffset = r2BaseSpread + pairIdx * 118 * spreadFactor;
-    const progressAlong = 0.25 + (rank2Goals.length > 1 ? (idx / rank2Goals.length) * 0.24 : 0.14);
+    const progressAlong =
+      maxVisibleRank <= 2 && !focusedId
+        ? 0.37 + (rank2Goals.length > 1 ? (idx / Math.max(1, rank2Goals.length - 1)) * 0.08 - 0.04 : 0)
+        : 0.25 + (rank2Goals.length > 1 ? (idx / rank2Goals.length) * 0.18 : 0.12);
     const x = startingPointX + futureSpan * progressAlong;
     const y = centerY + sign * laneOffset;
     goalMap.set(goal.id, {
       goal,
       x,
       y,
-      radius: 38,
+      radius: 40,
       branchLevel: 1,
+      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
     });
   });
 
@@ -312,35 +427,38 @@ export function computeTimelineLayout(
       y,
       radius,
       branchLevel: goal.rank - 1,
+      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
     });
   }
 
-  // Place unmerged/orphan branches visibly offset so user notices them drifting off-axis
+  // Place unmerged/orphan branches clearly rightward away from Rank 2 captions so zero overlap occurs
   orphanGoals.forEach((goal, idx) => {
-    const x = startingPointX + futureSpan * (0.56 + idx * 0.14);
-    const y = idx % 2 === 0 ? height - 108 : 108;
+    const x = startingPointX + futureSpan * (0.72 + idx * 0.12);
+    const y = idx % 2 === 0 ? height - 122 : 122;
     goalMap.set(goal.id, {
       goal,
-      x: Math.min(purposeX - 180, x),
+      x: Math.min(purposeX - 215, x),
       y,
-      radius: 28,
+      radius: 30,
       branchLevel: goal.rank - 1,
+      hiddenChildCount: hiddenChildCounts.get(goal.id) ?? 0,
     });
   });
 
   // Build organic Bézier curves
   const branches: BranchCurve[] = [];
 
-  // Central Sacred Timeline spine (Past -> Starting Point -> Purpose)
+  // Central Sacred Timeline spine (Thick Past line -> Starting Point -> Purpose or open stub)
+  const spineEndX = purpose ? purposeX : startingPointX + 420;
   branches.push({
     id: 'spine-main',
     toGoalId: purpose?.id || 'purpose',
-    pathD: `M ${pastStartX - 60} ${centerY} L ${purposeX} ${centerY}`,
+    pathD: `M ${pastStartX - 80} ${centerY} L ${spineEndX} ${centerY}`,
     rank: 1,
     completionRatio: consolidationRatio,
     isUnmerged: false,
     kind: 'spine',
-    accentColor: '#e5a93c',
+    accentColor: '#f2b949',
   });
 
   for (const pos of goalMap.values()) {
@@ -351,9 +469,9 @@ export function computeTimelineLayout(
 
     if (g.isUnmerged) {
       // Drifts outward away from the central timeline without curving back in
-      const originX = startingPointX + futureSpan * 0.34;
-      const ctrl1X = originX + 120;
-      const ctrl2X = pos.x - 95;
+      const originX = startingPointX + futureSpan * 0.52;
+      const ctrl1X = originX + 100;
+      const ctrl2X = pos.x - 85;
       branches.push({
         id: `orphan-out-${g.id}`,
         toGoalId: g.id,
@@ -409,7 +527,10 @@ export function computeTimelineLayout(
     }
   }
 
-  const avatarX = startingPointX + (purposeX - startingPointX) * avatarProgress;
+  const avatarX =
+    goals.length === 0
+      ? startingPointX
+      : startingPointX + (purposeX - startingPointX) * avatarProgress;
 
   return {
     width,

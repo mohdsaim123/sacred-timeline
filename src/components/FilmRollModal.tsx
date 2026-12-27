@@ -1,45 +1,139 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Plus, Trash2, Upload, X, Film, Video, Image as ImageIcon } from 'lucide-react';
-import { FilmFrame, FilmRoll } from '../core/types';
+import {
+  ArrowDown,
+  ArrowUp,
+  Film,
+  Image as ImageIcon,
+  Plus,
+  Trash2,
+  Upload,
+  Video,
+  X,
+} from 'lucide-react';
+import { FilmFrame, FilmRoll, PhotoEffect } from '../core/types';
 import { MAX_FRAMES_PER_ROLL, canAddFramesToRoll, createId } from '../core/timelineMath';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
 
-const CANISTER_COLORS = ['#d49a3a', '#c45b43', '#5c7f6f', '#6b7fa3', '#9d6b8e', '#7c6f64'];
+const CANISTER_COLORS = ['#d96226', '#d49a3a', '#2eb872', '#6b7fa3', '#9d6b8e', '#7c6f64'];
 
-interface FrameThumbProps {
+const PHOTO_EFFECT_OPTIONS: { id: PhotoEffect; label: string }[] = [
+  { id: 'none', label: 'Original' },
+  { id: 'digicam', label: 'Digicam' },
+  { id: 'old-film', label: 'Old Film' },
+];
+
+interface FrameCardProps {
   frame: FilmFrame;
+  index: number;
+  total: number;
   resolveMedia: (key: string | undefined) => Promise<string | null>;
   onRemove: () => void;
+  onMove: (direction: -1 | 1) => void;
+  onChangeEffect: (effect: PhotoEffect) => void;
 }
 
-const FrameThumb: React.FC<FrameThumbProps> = ({ frame, resolveMedia, onRemove }) => {
+const FrameCard: React.FC<FrameCardProps> = ({
+  frame,
+  index,
+  total,
+  resolveMedia,
+  onRemove,
+  onMove,
+  onChangeEffect,
+}) => {
   const url = useResolvedMediaUrl(frame.mediaKey, resolveMedia);
+  const currentEffect: PhotoEffect = frame.photoEffect || 'none';
+
   return (
-    <div className="relative group aspect-[4/3] rounded-lg overflow-hidden bg-[#18171c] border border-white/[0.08]">
-      {url ? (
-        frame.mediaType === 'video' ? (
-          <video src={url} className="w-full h-full object-cover" muted />
+    <div className="rounded-xl overflow-hidden bg-[#1a1410] border border-white/[0.08] flex flex-col">
+      <div className="relative aspect-[4/3] bg-[#0c0907] overflow-hidden">
+        {url ? (
+          frame.mediaType === 'video' ? (
+            <video src={url} className="w-full h-full object-cover" muted />
+          ) : (
+            <img
+              src={url}
+              alt={frame.name}
+              referrerPolicy="no-referrer"
+              className={`w-full h-full object-cover ${
+                currentEffect === 'digicam'
+                  ? 'photo-effect-digicam'
+                  : currentEffect === 'old-film'
+                  ? 'photo-effect-old-film'
+                  : ''
+              }`}
+            />
+          )
         ) : (
-          <img src={url} alt={frame.name} referrerPolicy="no-referrer" className="w-full h-full object-cover" />
-        )
-      ) : (
-        <div className="w-full h-full flex items-center justify-center text-[#6e685f]">
-          {frame.mediaType === 'video' ? <Video className="w-5 h-5" /> : <ImageIcon className="w-5 h-5" />}
+          <div className="w-full h-full flex items-center justify-center text-[#7d6f5e]">
+            {frame.mediaType === 'video' ? <Video className="w-5 h-5" /> : <ImageIcon className="w-5 h-5" />}
+          </div>
+        )}
+
+        {/* Order & Delete controls */}
+        <div className="absolute top-1.5 right-1.5 flex items-center gap-1">
+          <button
+            type="button"
+            disabled={index === 0}
+            onClick={() => onMove(-1)}
+            aria-label={`Move ${frame.name} earlier`}
+            className="p-1 rounded bg-black/75 text-[#f4ece0] hover:text-[#f8d47b] disabled:opacity-30 cursor-pointer"
+          >
+            <ArrowUp className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            disabled={index === total - 1}
+            onClick={() => onMove(1)}
+            aria-label={`Move ${frame.name} later`}
+            className="p-1 rounded bg-black/75 text-[#f4ece0] hover:text-[#f8d47b] disabled:opacity-30 cursor-pointer"
+          >
+            <ArrowDown className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove frame ${frame.name}`}
+            className="p-1 rounded bg-black/75 text-[#f4ece0] hover:text-[#ef7835] cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
         </div>
-      )}
-      <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/85 to-transparent text-[10px] text-[#f4f1ea] truncate">
-        {frame.mediaType === 'video' ? 'Video · ' : ''}
-        {frame.name}
+
+        <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/85 to-transparent text-[10px] text-[#f4ece0] truncate font-medium">
+          {String(index + 1).padStart(2, '0')} · {frame.name}
+        </div>
       </div>
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove frame ${frame.name}`}
-        className="absolute top-1.5 right-1.5 p-1 rounded bg-black/75 text-[#f4f1ea] hover:text-[#d97757] opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity cursor-pointer"
-      >
-        <Trash2 className="w-3 h-3" />
-      </button>
+
+      {/* Per-photo retro camera effect toggle (STRICTLY hidden for videos!) */}
+      <div className="px-2 py-2 border-t border-white/[0.06]">
+        {frame.mediaType === 'image' ? (
+          <div className="flex items-center gap-1" role="group" aria-label={`Camera effect for ${frame.name}`}>
+            {PHOTO_EFFECT_OPTIONS.map((opt) => {
+              const active = currentEffect === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeEffect(opt.id)}
+                  className={`flex-1 py-1 px-1 rounded text-[10px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'bg-[#d96226] text-[#fff8ef]'
+                      : 'bg-[#261e18] text-[#b8ab98] hover:text-[#f4ece0]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-[10px] font-mono text-[#3ed486] text-center py-1">
+            Video · Original format
+          </div>
+        )}
+      </div>
     </div>
   );
 };
@@ -75,7 +169,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
   const handleSaveMeta = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
-      setError('Give your film roll a title.');
+      setError('Give your canister a title.');
       return;
     }
     setError(null);
@@ -83,7 +177,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
       const nextRoll: FilmRoll = {
         id: createId('roll'),
         title: title.trim(),
-        theme: theme.trim() || '35mm archive',
+        theme: theme.trim() || 'TVA 35mm archive',
         date,
         canisterColor: color,
         frames: [],
@@ -99,7 +193,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
         date,
         canisterColor: color,
       }));
-      setNotice('Film roll details updated.');
+      setNotice('Canister details updated.');
     }
   };
 
@@ -109,7 +203,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
     if (!files.length) return;
     const check = canAddFramesToRoll(roll, files.length);
     if (check.isFull) {
-      setError(`This roll has reached the ${MAX_FRAMES_PER_ROLL}-frame limit.`);
+      setError(`This canister has reached the ${MAX_FRAMES_PER_ROLL}-item limit.`);
       e.target.value = '';
       return;
     }
@@ -130,6 +224,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
           mediaKey: key,
           mimeType: file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
           capturedAt: new Date().toISOString(),
+          photoEffect: isVideo ? undefined : 'none',
         });
       }
       onUpdateRoll(roll.id, (prev) => ({
@@ -137,24 +232,36 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
         frames: [...prev.frames, ...added].slice(0, MAX_FRAMES_PER_ROLL),
       }));
       setNotice(
-        `Added ${added.length} frame${added.length === 1 ? '' : 's'}.` +
+        `Added ${added.length} item${added.length === 1 ? '' : 's'}.` +
           (check.rejected > 0
-            ? ` ${check.rejected} file(s) skipped to enforce the ${MAX_FRAMES_PER_ROLL}-frame cap.`
+            ? ` ${check.rejected} file(s) skipped to enforce the ${MAX_FRAMES_PER_ROLL}-item cap.`
             : '')
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload frames.');
+      setError(err instanceof Error ? err.message : 'Failed to upload media.');
     } finally {
       setUploading(false);
       e.target.value = '';
     }
   };
 
+  const handleMoveFrame = (index: number, direction: -1 | 1) => {
+    if (!roll) return;
+    const target = index + direction;
+    if (target < 0 || target >= roll.frames.length) return;
+    onUpdateRoll(roll.id, (prev) => {
+      const nextFrames = [...prev.frames];
+      const [moved] = nextFrames.splice(index, 1);
+      nextFrames.splice(target, 0, moved);
+      return { ...prev, frames: nextFrames };
+    });
+  };
+
   return (
     <motion.div
       role="dialog"
       aria-modal="true"
-      aria-label={roll ? `Manage Film Roll: ${roll.title}` : 'Create New Film Roll'}
+      aria-label={roll ? `Edit Canister: ${roll.title}` : 'New Film Canister'}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -166,35 +273,35 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 16, scale: 0.98 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[88vh] bg-[#101014] border border-white/[0.1] rounded-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-3xl max-h-[88vh] bg-[#130f0c] border border-[#d96226]/35 rounded-2xl flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <Film className="w-5 h-5 text-[#e5a93c]" />
+            <Film className="w-5 h-5 text-[#ef7835]" />
             <div>
-              <h2 className="font-display text-xl font-semibold text-[#f4f1ea]">
-                {roll ? roll.title : 'Create New Film Roll'}
+              <h2 className="font-display text-xl font-semibold text-[#f4ece0]">
+                {roll ? `Edit Canister · ${roll.title}` : 'New Film Canister'}
               </h2>
               {roll && (
-                <div className="text-xs font-mono tabular-nums text-[#9a948a]">
-                  {roll.frames.length} / {MAX_FRAMES_PER_ROLL} frames
+                <div className="text-xs font-mono tabular-nums text-[#a69987]">
+                  {roll.frames.length} / {MAX_FRAMES_PER_ROLL} items
                 </div>
               )}
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close film roll modal" className="p-2 text-[#9a948a] hover:text-[#f4f1ea] cursor-pointer">
+          <button type="button" onClick={onClose} aria-label="Close canister modal" className="p-2 text-[#a69987] hover:text-[#f4ece0] cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {notice && (
-            <div className="px-4 py-2.5 rounded-lg bg-[#1d1a12] border border-[#e5a93c]/40 text-xs text-[#f2c15a]">
+            <div className="px-4 py-2.5 rounded-lg bg-[#1c231b] border border-[#2eb872]/45 text-xs text-[#9df5c8]">
               {notice}
             </div>
           )}
           {error && (
-            <div className="px-4 py-2.5 rounded-lg bg-[#261614] border border-[#d97757]/50 text-xs text-[#f0b4a2]">
+            <div className="px-4 py-2.5 rounded-lg bg-[#28130c] border border-[#ef7835]/55 text-xs text-[#ffbe94]">
               {error}
             </div>
           )}
@@ -202,39 +309,39 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
           <form onSubmit={handleSaveMeta} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs text-[#9a948a] mb-1">Roll Title *</label>
+                <label className="block text-xs text-[#a69987] mb-1">Canister Title *</label>
                 <input
                   required
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Summer in Lisbon"
-                  className="w-full px-3.5 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea]"
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#1b1511] border border-white/[0.12] text-sm text-[#f4ece0] focus:outline-none focus:border-[#f2b949]"
                 />
               </div>
               <div>
-                <label className="block text-xs text-[#9a948a] mb-1">Date</label>
+                <label className="block text-xs text-[#a69987] mb-1">Date</label>
                 <input
                   type="date"
                   value={date}
                   onChange={(e) => setDate(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm font-mono tabular-nums text-[#f4f1ea]"
+                  className="w-full px-3.5 py-2 rounded-lg bg-[#1b1511] border border-white/[0.12] text-sm font-mono tabular-nums text-[#f4ece0] focus:outline-none focus:border-[#f2b949]"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-xs text-[#9a948a] mb-1">Theme / Film Stock Note</label>
+              <label className="block text-xs text-[#a69987] mb-1">Theme / Film Stock Note</label>
               <input
                 type="text"
                 value={theme}
                 onChange={(e) => setTheme(e.target.value)}
                 placeholder="e.g. Dusk street walks · Portra 400"
-                className="w-full px-3.5 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea]"
+                className="w-full px-3.5 py-2 rounded-lg bg-[#1b1511] border border-white/[0.12] text-sm text-[#f4ece0] focus:outline-none focus:border-[#f2b949]"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-2">
-                <span className="text-xs text-[#9a948a]">Canister Label:</span>
+                <span className="text-xs text-[#a69987]">Label Color:</span>
                 {CANISTER_COLORS.map((hex) => (
                   <button
                     key={hex}
@@ -242,7 +349,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
                     onClick={() => setColor(hex)}
                     aria-label={`Select canister color ${hex}`}
                     className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
-                      color === hex ? 'scale-125 ring-2 ring-white' : ''
+                      color === hex ? 'scale-125 ring-2 ring-[#f8d47b]' : ''
                     }`}
                     style={{ backgroundColor: hex }}
                   />
@@ -250,31 +357,31 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
               </div>
               <button
                 type="submit"
-                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#e5a93c] text-[#0b0b0d] hover:bg-[#f2c15a] cursor-pointer"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#d96226] text-[#fff8ef] hover:bg-[#ef7835] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {roll ? 'Save Details' : 'Create Film Roll'}
+                {roll ? 'Save Details' : 'Create Canister'}
               </button>
             </div>
           </form>
 
           {roll && (
             <div className="pt-5 border-t border-white/[0.08] space-y-4">
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f4f1ea]">Photos & Videos</h3>
-                  <p className="text-xs text-[#8f897e]">
-                    Supports images and videos, strictly capped at {MAX_FRAMES_PER_ROLL} items per roll.
+                  <h3 className="text-sm font-semibold text-[#f4ece0]">Media & Per-Photo Retro Effects</h3>
+                  <p className="text-xs text-[#a69987]">
+                    Choose <strong className="text-[#f2b949]">Digicam</strong> or <strong className="text-[#f2b949]">Old Film</strong> on individual photos (videos stay original). Max {MAX_FRAMES_PER_ROLL} items.
                   </p>
                 </div>
                 <label
                   className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 ${
                     roll.frames.length >= MAX_FRAMES_PER_ROLL
-                      ? 'bg-[#2a2730] text-[#7e786e] cursor-not-allowed'
-                      : 'bg-[#25232b] text-[#f4f1ea] hover:bg-[#322f3a] border border-white/[0.1]'
+                      ? 'bg-[#2a221c] text-[#7d6f5e] cursor-not-allowed'
+                      : 'bg-[#261e18] text-[#f4ece0] hover:bg-[#332820] border border-[#f2b949]/25'
                   }`}
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#e5a93c]" />
+                  <Upload className="w-3.5 h-3.5 text-[#f2b949]" />
                   {uploading ? 'Uploading…' : 'Add Photos / Videos'}
                   <input
                     type="file"
@@ -288,20 +395,33 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
               </div>
 
               {roll.frames.length === 0 ? (
-                <div className="py-10 text-center text-xs text-[#7e786e] border border-dashed border-white/[0.12] rounded-xl">
-                  This canister is empty. Upload photos or videos above to load frames into it.
+                <div className="py-10 text-center text-xs text-[#8f8272] border border-dashed border-[#d96226]/30 rounded-xl">
+                  This canister is empty. Upload photos or videos above.
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                  {roll.frames.map((frame) => (
-                    <FrameThumb
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+                  {roll.frames.map((frame, idx) => (
+                    <FrameCard
                       key={frame.id}
                       frame={frame}
+                      index={idx}
+                      total={roll.frames.length}
                       resolveMedia={resolveMedia}
+                      onMove={(dir) => handleMoveFrame(idx, dir)}
                       onRemove={() =>
                         onUpdateRoll(roll.id, (prev) => ({
                           ...prev,
                           frames: prev.frames.filter((f) => f.id !== frame.id),
+                        }))
+                      }
+                      onChangeEffect={(effect) =>
+                        onUpdateRoll(roll.id, (prev) => ({
+                          ...prev,
+                          frames: prev.frames.map((f) =>
+                            f.id === frame.id && f.mediaType === 'image'
+                              ? { ...f, photoEffect: effect }
+                              : f
+                          ),
                         }))
                       }
                     />
@@ -314,16 +434,16 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmDelete(true)}
-                    className="text-xs text-[#d97757] hover:underline cursor-pointer"
+                    className="text-xs text-[#ef7835] hover:underline cursor-pointer"
                   >
-                    Delete Film Roll
+                    Delete Canister
                   </button>
                 ) : (
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="px-2.5 py-1 text-xs text-[#9a948a] hover:text-[#f4f1ea] cursor-pointer"
+                      className="px-2.5 py-1 text-xs text-[#a69987] hover:text-[#f4ece0] cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -333,7 +453,7 @@ export const FilmRollModal: React.FC<FilmRollModalProps> = ({
                         onDeleteRoll(roll.id);
                         onClose();
                       }}
-                      className="px-3 py-1 rounded-md text-xs font-semibold bg-[#c44e39] text-white cursor-pointer"
+                      className="px-3 py-1 rounded-md text-xs font-semibold bg-[#d96226] text-[#fff8ef] cursor-pointer"
                     >
                       Confirm Delete
                     </button>

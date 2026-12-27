@@ -10,7 +10,12 @@ import {
   StorageStatus,
   SuggestedGoal,
 } from './core/types';
-import { computeGoalRanks, createId } from './core/timelineMath';
+import {
+  computeGoalRanks,
+  createId,
+  pruneSubgoalBranch,
+  resetFutureTimeline,
+} from './core/timelineMath';
 import { createSeedDatabase } from './core/seedData';
 import { storageManager } from './storage/storageManager';
 import { Header } from './components/Header';
@@ -20,8 +25,9 @@ import { LifeArchiveDrawer } from './components/LifeArchiveDrawer';
 import { AISuggestionsModal } from './components/AISuggestionsModal';
 import { AvatarSettingsModal } from './components/AvatarSettingsModal';
 import { StorageSettingsModal } from './components/StorageSettingsModal';
-import { FilmCameraSection } from './components/FilmCameraSection';
+import { TimeTheaterSection } from './components/TimeTheaterSection';
 import { FilmRollModal } from './components/FilmRollModal';
+import { TvaPruneEffectOverlay } from './components/TvaCharacters';
 
 export default function App() {
   const [database, setDatabase] = useState<LifeDatabase>(() => createSeedDatabase());
@@ -42,11 +48,12 @@ export default function App() {
     rollId: null,
   });
 
-  // Avatar celebration state
+  // Miniature Loki celebration & TVA prune overlay state
   const [celebrationSeq, setCelebrationSeq] = useState(0);
   const [lastCelebrationText, setLastCelebrationText] = useState<string | null>(null);
+  const [pruneEffect, setPruneEffect] = useState<{ label: string; mode: 'branch' | 'purpose' } | null>(null);
 
-  // Hydrate initial database from IndexedDB sandbox (or reconnected local folder)
+  // Hydrate initial database from IndexedDB sandbox
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -72,7 +79,7 @@ export default function App() {
     };
   }, []);
 
-  // Persist changes to active storage adapter whenever database updates after hydration
+  // Persist changes to active storage adapter
   const persistDb = useCallback((updater: (prev: LifeDatabase) => LifeDatabase) => {
     setDatabase((prev) => {
       const next = { ...updater(prev), updatedAt: new Date().toISOString() };
@@ -84,7 +91,7 @@ export default function App() {
     });
   }, []);
 
-  // Global keyboard shortcut: Esc closes active modal/drawer
+  // Global Esc shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
@@ -118,13 +125,20 @@ export default function App() {
 
   const triggerCelebration = useCallback((milestoneTitle: string) => {
     setCelebrationSeq((s) => s + 1);
-    setLastCelebrationText(`Unlocked: "${milestoneTitle}" — your avatar moved forward`);
+    setLastCelebrationText(`Unlocked: "${milestoneTitle}" — Loki moved forward`);
     window.setTimeout(() => {
       setLastCelebrationText((curr) => (curr?.includes(milestoneTitle) ? null : curr));
     }, 3200);
   }, []);
 
-  // Handlers
+  const triggerPruneEffect = useCallback((label: string, mode: 'branch' | 'purpose') => {
+    setPruneEffect({ label, mode });
+    window.setTimeout(() => {
+      setPruneEffect((curr) => (curr?.label === label ? null : curr));
+    }, mode === 'purpose' ? 1300 : 900);
+  }, []);
+
+  // Goal Handlers
   const handleUpdateGoal = useCallback(
     (goalId: string, updater: (prev: GoalNode) => GoalNode) => {
       persistDb((prev) => ({
@@ -183,7 +197,7 @@ export default function App() {
         appearance: {
           type: '3d-preset',
           presetId: 'orbital-core',
-          accentColor: '#e5a93c',
+          accentColor: '#f2b949',
         },
         milestones: milestones.map((m) => ({
           id: createId('ms'),
@@ -204,26 +218,65 @@ export default function App() {
     [persistDb, purpose?.id]
   );
 
-  const handleDeleteGoal = useCallback(
-    (goalId: string) => {
-      persistDb((prev) => {
-        const removing = prev.goals.find((g) => g.id === goalId);
-        const fallbackParent = removing?.parentId || prev.goals.find((g) => g.isPurpose)?.id || null;
-        return {
-          ...prev,
-          goals: prev.goals
-            .filter((g) => g.id !== goalId)
-            .map((g) => ({
-              ...g,
-              parentId: g.parentId === goalId ? fallbackParent : g.parentId,
-              mergeTargetId: g.mergeTargetId === goalId ? fallbackParent : g.mergeTargetId,
-            })),
-        };
-      });
+  const handleCreatePurpose = useCallback(() => {
+    const now = new Date().toISOString();
+    const newPurpose: GoalNode = {
+      id: createId('goal-purpose'),
+      title: 'Define Your Ultimate Purpose',
+      description: 'Articulate your long-term destination at the end of the Sacred Timeline.',
+      notes: '',
+      parentId: null,
+      mergeTargetId: null,
+      isPurpose: true,
+      targetDate: '2030-01-01',
+      appearance: {
+        type: '3d-preset',
+        presetId: 'monolith-prism',
+        accentColor: '#f8d47b',
+      },
+      milestones: [
+        { id: createId('ms'), title: 'Write down your core vision', completed: false },
+      ],
+      chatHistory: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    persistDb((prev) => ({
+      ...prev,
+      isSampleData: false,
+      goals: [newPurpose, ...prev.goals],
+    }));
+    setSelectedGoalId(newPurpose.id);
+  }, [persistDb]);
+
+  // TVA Prune Branch: removes subgoal + all nested child sub-branches with disintegration effect
+  const handlePruneBranch = useCallback(
+    (goalId: string, title: string) => {
+      triggerPruneEffect(title, 'branch');
       setSelectedGoalId(null);
+      window.setTimeout(() => {
+        persistDb((prev) => ({
+          ...prev,
+          isSampleData: false,
+          goals: pruneSubgoalBranch(prev.goals, goalId).remaining,
+        }));
+      }, 280);
     },
-    [persistDb]
+    [persistDb, triggerPruneEffect]
   );
+
+  // TVA Prune Purpose / Reset Future Timeline: wipes ONLY future goals, keeps 100% of past life archive
+  const handleResetFuture = useCallback(() => {
+    triggerPruneEffect('Future timeline pruned · Past preserved', 'purpose');
+    setSelectedGoalId(null);
+    window.setTimeout(() => {
+      persistDb((prev) => ({
+        ...prev,
+        isSampleData: false,
+        goals: resetFutureTimeline(),
+      }));
+    }, 360);
+  }, [persistDb, triggerPruneEffect]);
 
   const handleAdoptSuggestedGoal = useCallback(
     (s: SuggestedGoal, parentId: string) => {
@@ -245,7 +298,7 @@ export default function App() {
             isOrphan: false,
             appearance: {
               ...g.appearance,
-              accentColor: '#e5a93c',
+              accentColor: '#f2b949',
             },
             milestones: [
               ...g.milestones,
@@ -370,7 +423,7 @@ export default function App() {
       updatedAt: now,
       isSampleData: false,
       startingPoint: { mode: 'auto', label: 'Where I Stand Now' },
-      avatar: { mode: '3d-preset', name: 'Me', presetId: 'traveler-totem' },
+      avatar: { mode: '3d-preset', name: 'Loki', presetId: 'traveler-totem' },
       lifeRecords: [],
       goals: [
         {
@@ -382,7 +435,7 @@ export default function App() {
           mergeTargetId: null,
           isPurpose: true,
           targetDate: '2030-01-01',
-          appearance: { type: '3d-preset', presetId: 'monolith-prism', accentColor: '#f2c15a' },
+          appearance: { type: '3d-preset', presetId: 'monolith-prism', accentColor: '#f8d47b' },
           milestones: [{ id: createId('ms'), title: 'Write down your core vision', completed: false }],
           chatHistory: [],
           createdAt: now,
@@ -407,23 +460,23 @@ export default function App() {
     document.getElementById('sacred-timeline-section')?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const scrollToCamera = () => {
-    document.getElementById('film-camera-section')?.scrollIntoView({ behavior: 'smooth' });
+  const scrollToTheater = () => {
+    document.getElementById('time-theater-section')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#0b0b0d] text-[#f4f1ea] flex flex-col" data-hydrated={hydrated}>
+    <div className="min-h-screen w-full bg-[#0c0a09] text-[#f4ece0] flex flex-col" data-hydrated={hydrated}>
       <Header
         storageStatus={storageStatus}
         onJumpTimeline={scrollToTimeline}
-        onJumpCamera={scrollToCamera}
+        onJumpTheater={scrollToTheater}
         onOpenArchive={() => setArchiveOpen(true)}
         onOpenStorage={() => setStorageOpen(true)}
         onOpenSuggestions={() => setSuggestionsModal({ mode: 'suggest' })}
       />
 
       <main className="flex-1 w-full">
-        {/* Section 1: Full-Viewport Interactive Sacred Timeline */}
+        {/* Section 1: Clean Loki / TVA Sacred Timeline with Semantic Zoom */}
         <SacredTimeline
           lifeRecords={database.lifeRecords}
           goals={database.goals}
@@ -444,21 +497,29 @@ export default function App() {
             );
             setSelectedGoalId(newId);
           }}
+          onCreatePurpose={handleCreatePurpose}
+          onPruneBranch={handlePruneBranch}
           onOpenArchive={() => setArchiveOpen(true)}
           onOpenStorage={() => setStorageOpen(true)}
           onOpenAvatarModal={() => setAvatarOpen(true)}
           onRequestOrphanMerge={(orphanId) => setSuggestionsModal({ mode: 'merge-orphan', orphanId })}
-          onScrollToCamera={scrollToCamera}
+          onScrollToTheater={scrollToTheater}
         />
 
-        {/* Section 2: Tactile Analog Film Camera Memory Vault */}
-        <FilmCameraSection
+        {/* Section 2: Interactive TVA Time Theater */}
+        <TimeTheaterSection
           filmRolls={database.filmRolls}
           resolveMedia={resolveMedia}
           onOpenCreateRoll={() => setFilmModal({ open: true, rollId: null })}
           onManageRoll={(roll) => setFilmModal({ open: true, rollId: roll.id })}
         />
       </main>
+
+      {/* TVA Temporal Pruning Disintegration Effect Overlay */}
+      <TvaPruneEffectOverlay
+        label={pruneEffect?.label ?? null}
+        mode={pruneEffect?.mode ?? 'branch'}
+      />
 
       {/* Modals & Drawers */}
       <AnimatePresence>
@@ -476,7 +537,8 @@ export default function App() {
             onAddChildGoal={(parentId, title, description, targetDate, ms) => {
               handleAddGoal(parentId, title, description, targetDate, ms);
             }}
-            onDeleteGoal={handleDeleteGoal}
+            onPruneBranch={handlePruneBranch}
+            onResetFuture={handleResetFuture}
             onSelectGoal={(id) => setSelectedGoalId(id)}
             onRequestOrphanMerge={(orphanId) => {
               setSelectedGoalId(null);

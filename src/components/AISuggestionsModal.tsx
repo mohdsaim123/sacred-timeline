@@ -100,7 +100,7 @@ export const AISuggestionsModal: React.FC<AISuggestionsModalProps> = ({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 18, scale: 0.98 }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-2xl max-h-[86vh] bg-[#101014] border border-white/[0.1] rounded-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[86vh] bg-[#130f0c] border border-[#d96226]/30 rounded-2xl flex flex-col overflow-hidden"
       >
         <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between">
           <div>

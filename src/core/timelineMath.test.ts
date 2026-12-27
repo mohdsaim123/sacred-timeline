@@ -121,3 +121,68 @@ test('parses LinkedIn Positions CSV and JSON imports', () => {
   assert.equal(parsedJson.length, 1);
   assert.equal(parsedJson[0].category, 'Events Hosted / Organized');
 });
+
+test('aligns all past life records neatly along the single central thick line', () => {
+  const db = createSeedDatabase();
+  const layout = computeTimelineLayout(db.lifeRecords, db.goals, db.startingPoint);
+  assert.ok(layout.pastNodes.length >= 2);
+  for (let i = 0; i < layout.pastNodes.length; i++) {
+    assert.equal(layout.pastNodes[i].y, layout.centerY);
+    if (i > 0) {
+      assert.ok(
+        layout.pastNodes[i].x > layout.pastNodes[i - 1].x,
+        'past nodes must progress strictly left-to-right chronologically'
+      );
+    }
+  }
+});
+
+test('semantic zoom shows only Rank 2 + Purpose when zoomed out and reveals Rank 3+ when zoomed in', () => {
+  const db = createSeedDatabase();
+  const zoomedOut = computeTimelineLayout(db.lifeRecords, db.goals, db.startingPoint, { zoom: 0.65 });
+  const zoomedOutIds = new Set(zoomedOut.goalNodes.map((n) => n.goal.id));
+  assert.ok(zoomedOutIds.has('goal-purpose'));
+  assert.ok(zoomedOutIds.has('goal-craft'));
+  assert.ok(zoomedOutIds.has('goal-patronage'));
+  assert.ok(!zoomedOutIds.has('goal-cinema'), 'Rank 3 should be hidden when zoomed out');
+  assert.ok(!zoomedOutIds.has('goal-materials'), 'Rank 3 should be hidden when zoomed out');
+  const craftNode = zoomedOut.goalNodes.find((n) => n.goal.id === 'goal-craft')!;
+  assert.equal(craftNode.hiddenChildCount, 2);
+
+  const focused = computeTimelineLayout(db.lifeRecords, db.goals, db.startingPoint, {
+    zoom: 0.65,
+    focusedBranchId: 'goal-craft',
+  });
+  const focusedIds = new Set(focused.goalNodes.map((n) => n.goal.id));
+  assert.ok(focusedIds.has('goal-cinema'));
+  assert.ok(focusedIds.has('goal-materials'));
+
+  const zoomedIn = computeTimelineLayout(db.lifeRecords, db.goals, db.startingPoint, { zoom: 1.0 });
+  const zoomedInIds = new Set(zoomedIn.goalNodes.map((n) => n.goal.id));
+  assert.ok(zoomedInIds.has('goal-cinema'));
+  assert.ok(zoomedInIds.has('goal-materials'));
+});
+
+test('pruneSubgoalBranch removes target and all nested children while preserving Purpose and siblings', async () => {
+  const { pruneSubgoalBranch, resetFutureTimeline } = await import('./timelineMath');
+  const db = createSeedDatabase();
+
+  const pruned = pruneSubgoalBranch(db.goals, 'goal-craft');
+  assert.ok(pruned.prunedIds.includes('goal-craft'));
+  assert.ok(pruned.prunedIds.includes('goal-cinema'));
+  assert.ok(pruned.prunedIds.includes('goal-materials'));
+  assert.ok(pruned.remaining.some((g) => g.id === 'goal-purpose'));
+  assert.ok(pruned.remaining.some((g) => g.id === 'goal-patronage'));
+  assert.ok(!pruned.remaining.some((g) => g.id === 'goal-cinema'));
+
+  // Refuses to delete Rank 1 Purpose directly
+  const refused = pruneSubgoalBranch(db.goals, 'goal-purpose');
+  assert.equal(refused.prunedIds.length, 0);
+
+  // Reset future clears goals while layout keeps past archive intact
+  const emptyFuture = resetFutureTimeline();
+  assert.equal(emptyFuture.length, 0);
+  const afterReset = computeTimelineLayout(db.lifeRecords, emptyFuture, db.startingPoint);
+  assert.equal(afterReset.pastNodes.length, db.lifeRecords.length);
+  assert.equal(afterReset.goalNodes.length, 0);
+});

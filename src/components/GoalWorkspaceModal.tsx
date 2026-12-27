@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  AlertTriangle,
   Check,
   GitBranch,
   GitMerge,
   Plus,
+  Scissors,
   Send,
   Sparkles,
   Trash2,
@@ -17,7 +19,7 @@ import {
   SuggestedGoal,
   ThreePresetId,
 } from '../core/types';
-import { RankedGoal, createId } from '../core/timelineMath';
+import { RankedGoal, createId, getDescendantGoalIds } from '../core/timelineMath';
 import { ThreeModelBadge } from './ThreeModelBadge';
 import { sendGoalChatMessage, suggestGoalsWithAI } from '../services/aiClient';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
@@ -41,7 +43,8 @@ interface GoalWorkspaceModalProps {
   onUpdateGoal: (goalId: string, updater: (prev: GoalNode) => GoalNode) => void;
   onToggleMilestone: (goalId: string, milestoneId: string) => void;
   onAddChildGoal: (parentId: string, title: string, description: string, targetDate: string, milestones?: string[]) => void;
-  onDeleteGoal: (goalId: string) => void;
+  onPruneBranch: (goalId: string, title: string) => void;
+  onResetFuture: () => void;
   onSelectGoal: (goalId: string) => void;
   onRequestOrphanMerge: (goalId: string) => void;
 }
@@ -57,7 +60,8 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   onUpdateGoal,
   onToggleMilestone,
   onAddChildGoal,
-  onDeleteGoal,
+  onPruneBranch,
+  onResetFuture,
   onSelectGoal,
   onRequestOrphanMerge,
 }) => {
@@ -83,6 +87,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   }, [goal.chatHistory.length, chatLoading]);
 
   const childBranches = allGoals.filter((g) => g.parentId === goal.id);
+  const descendantCount = getDescendantGoalIds(allGoals, goal.id).size;
   const mergeCandidates = allGoals.filter((g) => g.id !== goal.id);
 
   const handleAddMilestone = (e: React.FormEvent) => {
@@ -236,7 +241,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
         exit={{ opacity: 0, y: 24, scale: 0.98 }}
         transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[1320px] h-[90vh] bg-[#101014] border border-white/[0.1] rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-[1320px] h-[90vh] bg-[#130f0c] border border-[#d96226]/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
       >
         {/* Modal Header */}
         <div className="px-6 md:px-8 py-4 border-b border-white/[0.08] flex items-center justify-between gap-4 shrink-0">
@@ -562,36 +567,91 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                   {uploadNotice && <p className="text-xs text-[#e5a93c]">{uploadNotice}</p>}
                 </div>
 
-                {/* Delete Goal (Non-Purpose) */}
-                {!goal.isPurpose && (
-                  <div className="pt-4 border-t border-white/[0.08] flex items-center justify-between">
-                    <span className="text-xs text-[#7e786e]">
-                      Removing this goal re-attaches its child branches to the parent.
+                {/* TVA Prune Action: Subgoal branch vs Rank 1 Purpose future reset */}
+                {!goal.isPurpose ? (
+                  <div className="pt-4 border-t border-[#d96226]/25 flex flex-wrap items-center justify-between gap-3">
+                    <span className="text-xs text-[#a69987]">
+                      Pruning removes this branch
+                      {descendantCount > 0 ? ` and ${descendantCount} nested sub-branch${descendantCount > 1 ? 'es' : ''}` : ''}.
                     </span>
                     {!confirmDelete ? (
                       <button
                         type="button"
                         onClick={() => setConfirmDelete(true)}
-                        className="text-xs text-[#d97757] hover:underline cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#29130c] border border-[#ef7835]/55 text-[#ffbe94] hover:bg-[#d96226] hover:text-[#fff8ef] transition-colors cursor-pointer whitespace-nowrap"
                       >
-                        Delete Goal
+                        <Scissors className="w-3.5 h-3.5" />
+                        Prune Branch
                       </button>
                     ) : (
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setConfirmDelete(false)}
-                          className="px-2.5 py-1 text-xs rounded-md text-[#b5afa4] hover:text-[#f4f1ea] cursor-pointer"
+                          className="px-2.5 py-1.5 text-xs rounded-md text-[#b8ab98] hover:text-[#f4ece0] cursor-pointer"
                         >
                           Cancel
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteGoal(goal.id)}
-                          className="px-3 py-1 text-xs font-semibold rounded-md bg-[#c44e39] text-white hover:bg-[#d9614b] cursor-pointer"
+                          onClick={() => {
+                            onClose();
+                            onPruneBranch(goal.id, goal.title);
+                          }}
+                          className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#d96226] text-[#fff8ef] hover:bg-[#ef7835] cursor-pointer"
                         >
-                          Confirm Delete
+                          <Scissors className="w-3.5 h-3.5" />
+                          Confirm Prune
                         </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="pt-4 border-t border-[#d96226]/30 space-y-3">
+                    {!confirmDelete ? (
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <span className="text-xs text-[#a69987]">
+                          Reset only the future timeline from the Initial Point forward. Past life records stay 100% intact.
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(true)}
+                          className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold bg-[#29130c] border border-[#ef7835]/60 text-[#ffbe94] hover:bg-[#d96226] hover:text-[#fff8ef] transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5" />
+                          Prune Purpose / Reset Future
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl bg-[#24110b] border border-[#ef7835]/70 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <AlertTriangle className="w-4 h-4 text-[#ef7835] mt-0.5 shrink-0" />
+                          <div className="text-xs text-[#f6dfd1] leading-relaxed">
+                            <strong>Reset Future Timeline?</strong> This will prune your Purpose and all{' '}
+                            {Math.max(0, allGoals.length - 1)} future goal branch{allGoals.length - 1 === 1 ? '' : 'es'} from the Initial Point forward.
+                            All <strong>{lifeRecords.length} past Life Archive records</strong> before the Initial Point will remain strictly preserved.
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(false)}
+                            className="px-3 py-1.5 rounded-lg text-xs text-[#b8ab98] hover:text-[#f4ece0] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              onResetFuture();
+                            }}
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold bg-[#d96226] text-[#fff8ef] hover:bg-[#ef7835] cursor-pointer"
+                          >
+                            <Scissors className="w-3.5 h-3.5" />
+                            Confirm Reset Future
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>

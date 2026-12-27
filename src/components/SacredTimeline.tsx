@@ -2,13 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   ChevronDown,
+  Compass,
   GitMerge,
   Maximize2,
   Plus,
+  Scissors,
   User,
   ZoomIn,
   ZoomOut,
-  Compass,
 } from 'lucide-react';
 import {
   AvatarConfig,
@@ -22,35 +23,51 @@ import {
   computeConsolidationMetrics,
   computeTimelineLayout,
   detectOrphanBranches,
+  getMaxVisibleRankForZoom,
 } from '../core/timelineMath';
 import { ThreeModelBadge } from './ThreeModelBadge';
+import { MiniLokiFigure } from './TvaCharacters';
 import { useResolvedMediaUrl } from '../hooks/useAppHooks';
 
 interface GoalNodeButtonProps {
   pos: PositionedGoalNode;
   isSelected: boolean;
+  isFocusedBranch: boolean;
   onSelect: (goalId: string) => void;
+  onExpandBranch: (goalId: string) => void;
+  onPruneBranch: (goalId: string, title: string) => void;
   resolveMedia: (key: string | undefined) => Promise<string | null>;
 }
 
 const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
   pos,
   isSelected,
+  isFocusedBranch,
   onSelect,
+  onExpandBranch,
+  onPruneBranch,
   resolveMedia,
 }) => {
-  const { goal, x, y, radius } = pos;
+  const { goal, x, y, radius, hiddenChildCount } = pos;
   const mediaUrl = useResolvedMediaUrl(goal.appearance.mediaKey, resolveMedia);
   const diameter = radius * 2;
   const completed = goal.milestones.filter((m) => m.completed).length;
   const total = goal.milestones.length;
   const progressPct = total > 0 ? Math.round((completed / total) * 100) : 0;
-  const strokeColor = goal.isUnmerged ? '#d97757' : goal.isPurpose ? '#f2c15a' : goal.appearance.accentColor || '#e5a93c';
+  const strokeColor = goal.isUnmerged
+    ? '#ef7835'
+    : goal.isPurpose
+    ? '#f8d47b'
+    : goal.appearance.accentColor || '#f2b949';
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0, scale: 0.7 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.5 }}
+      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
       className="absolute -translate-x-1/2 -translate-y-1/2 group"
-      style={{ left: x, top: y, zIndex: goal.isPurpose ? 25 : isSelected ? 22 : 15 }}
+      style={{ left: x, top: y, zIndex: goal.isPurpose ? 25 : isSelected ? 22 : 16 }}
     >
       <button
         type="button"
@@ -59,16 +76,16 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
           onSelect(goal.id);
         }}
         aria-label={`Open goal: ${goal.title}, Rank ${goal.rank}`}
-        className="relative flex items-center justify-center rounded-full cursor-pointer transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f2c15a]"
+        className="relative flex items-center justify-center rounded-full cursor-pointer transition-transform duration-200 hover:scale-105 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f8d47b]"
         style={{
           width: diameter,
           height: diameter,
-          background: '#131217',
+          background: '#17120e',
           boxShadow: goal.isPurpose
-            ? '0 0 42px rgba(242, 193, 90, 0.35), inset 0 0 0 2px rgba(242, 193, 90, 0.9)'
+            ? '0 0 46px rgba(248, 212, 123, 0.42), 0 0 18px rgba(217, 98, 38, 0.25), inset 0 0 0 2px rgba(248, 212, 123, 0.92)'
             : goal.isUnmerged
-            ? '0 0 24px rgba(217, 119, 87, 0.25), inset 0 0 0 1.5px rgba(217, 119, 87, 0.85)'
-            : `0 0 20px rgba(229, 169, 60, ${0.12 + goal.completionRatio * 0.22}), inset 0 0 0 1.5px ${strokeColor}`,
+            ? '0 0 28px rgba(239, 120, 53, 0.32), inset 0 0 0 1.5px rgba(239, 120, 53, 0.88)'
+            : `0 0 22px rgba(242, 185, 73, ${0.14 + goal.completionRatio * 0.28}), inset 0 0 0 1.5px ${strokeColor}`,
         }}
       >
         {/* Outer SVG progress ring */}
@@ -76,14 +93,14 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
           className="absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] -rotate-90 pointer-events-none"
           viewBox="0 0 100 100"
         >
-          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="2.5" />
+          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(244,236,224,0.1)" strokeWidth="2.6" />
           <circle
             cx="50"
             cy="50"
             r="46"
             fill="none"
-            stroke={strokeColor}
-            strokeWidth="2.5"
+            stroke={goal.completionRatio >= 1 ? '#2eb872' : strokeColor}
+            strokeWidth="2.6"
             strokeLinecap="round"
             strokeDasharray={`${Math.PI * 92}`}
             strokeDashoffset={`${Math.PI * 92 * (1 - goal.completionRatio)}`}
@@ -91,7 +108,7 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
           />
         </svg>
 
-        {/* Visual payload: Circular photo OR 3D model/preset */}
+        {/* Visual payload */}
         {goal.appearance.type === 'photo' && mediaUrl ? (
           <img
             src={mediaUrl}
@@ -107,146 +124,73 @@ const GoalNodeButton: React.FC<GoalNodeButtonProps> = ({
             size={Math.max(32, diameter - 4)}
           />
         ) : (
-          <span className="font-display text-sm font-semibold text-[#f2c15a]">
-            {goal.rank}
-          </span>
+          <span className="font-display text-sm font-semibold text-[#f8d47b]">{goal.rank}</span>
         )}
       </button>
 
-      {/* Clean unboxed typographic caption positioned away from the central spine */}
+      {/* Quick TVA Prune action on hover/focus for any subgoal (Rank 2+) */}
+      {!goal.isPurpose && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onPruneBranch(goal.id, goal.title);
+          }}
+          title="Prune this branch"
+          aria-label={`Prune branch: ${goal.title}`}
+          className="absolute -top-2 -right-3 z-30 flex items-center gap-1 px-2 py-1 rounded-md bg-[#24120c] border border-[#ef7835]/70 text-[10px] font-mono text-[#ffbe94] hover:bg-[#d96226] hover:text-[#fff8ef] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-all cursor-pointer shadow-lg"
+        >
+          <Scissors className="w-2.5 h-2.5" />
+          Prune
+        </button>
+      )}
+
+      {/* Subtle expand/collapse subgoals trigger when nested Rank 3+ branches exist */}
+      {!goal.isPurpose && (hiddenChildCount > 0 || isFocusedBranch) && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpandBranch(goal.id);
+          }}
+          className="absolute -bottom-3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded bg-[#18241d] border border-[#2eb872]/60 text-[10px] font-mono text-[#7cf0b4] hover:bg-[#2eb872] hover:text-[#0c0a09] transition-colors whitespace-nowrap cursor-pointer shadow"
+        >
+          {hiddenChildCount > 0 ? `+${hiddenChildCount} nested` : 'Collapse'}
+        </button>
+      )}
+
+      {/* Unboxed retro-bureaucratic caption positioned cleanly away from spine */}
       <div
         className={`pointer-events-none absolute left-1/2 -translate-x-1/2 text-center ${
           goal.isPurpose
-            ? 'top-[calc(100%+20px)] w-[260px]'
+            ? 'top-[calc(100%+20px)] w-[300px]'
             : y < 380
-            ? 'bottom-[calc(100%+16px)] w-[210px]'
-            : 'top-[calc(100%+16px)] w-[210px]'
+            ? 'bottom-[calc(100%+18px)] w-[250px]'
+            : 'top-[calc(100%+24px)] w-[250px]'
         }`}
       >
-        <div className="font-mono text-[11px] tabular-nums text-[#b5afa4] tracking-wide">
+        <div className="font-mono text-[13px] tabular-nums text-[#cabba7] tracking-wide">
           {goal.isPurpose
             ? 'Rank 1 · The Purpose'
             : goal.isUnmerged
-            ? `Rank ${goal.rank} · Unmerged`
+            ? `Rank ${goal.rank} · Unmerged Variant`
             : `Rank ${goal.rank} · ${completed}/${total} steps`}
         </div>
         <div
-          className={`mt-0.5 leading-snug text-[#f4f1ea] ${
+          className={`mt-0.5 leading-snug text-[#f4ece0] ${
             goal.isPurpose
-              ? 'font-display text-lg font-semibold text-[#f9e5b3]'
-              : 'text-[13px] font-medium line-clamp-2'
+              ? 'font-display text-[23px] font-semibold text-[#f8d47b]'
+              : 'text-[16px] font-medium line-clamp-2'
           }`}
         >
           {goal.title}
         </div>
         {total > 0 && !goal.isPurpose && (
-          <div className="mt-0.5 font-mono text-[10px] tabular-nums text-[#8f897e]">
+          <div className="mt-0.5 font-mono text-[12px] tabular-nums text-[#a69987]">
             {progressPct}% consolidated
           </div>
         )}
       </div>
-    </div>
-  );
-};
-
-interface AvatarMarkerProps {
-  x: number;
-  y: number;
-  avatar: AvatarConfig;
-  celebrationSeq: number;
-  resolveMedia: (key: string | undefined) => Promise<string | null>;
-}
-
-const AvatarMarker: React.FC<AvatarMarkerProps> = ({
-  x,
-  y,
-  avatar,
-  celebrationSeq,
-  resolveMedia,
-}) => {
-  const avatarUrl = useResolvedMediaUrl(avatar.mediaKey, resolveMedia);
-  const [burstActive, setBurstActive] = useState(false);
-
-  useEffect(() => {
-    if (celebrationSeq === 0) return;
-    setBurstActive(true);
-    const t = window.setTimeout(() => setBurstActive(false), 1200);
-    return () => window.clearTimeout(t);
-  }, [celebrationSeq]);
-
-  const particles = useMemo(
-    () =>
-      Array.from({ length: 12 }, (_, i) => {
-        const angle = (i / 12) * Math.PI * 2;
-        return { dx: Math.cos(angle) * 52, dy: Math.sin(angle) * 52 };
-      }),
-    []
-  );
-
-  return (
-    <motion.div
-      className="absolute z-30 -translate-x-1/2 -translate-y-full pointer-events-none"
-      animate={{ left: x, top: y - 16 }}
-      transition={{ type: 'spring', stiffness: 120, damping: 18 }}
-      data-testid="timeline-avatar"
-    >
-      {/* Celebratory burst when a tiny milestone unlocks */}
-      <AnimatePresence>
-        {burstActive && (
-          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
-            <motion.div
-              initial={{ scale: 0.4, opacity: 0.9 }}
-              animate={{ scale: 2.3, opacity: 0 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.85, ease: 'easeOut' }}
-              className="w-12 h-12 rounded-full border-2 border-[#f2c15a]"
-            />
-            {particles.map((p, idx) => (
-              <motion.span
-                key={idx}
-                initial={{ x: 0, y: 0, scale: 1, opacity: 1 }}
-                animate={{ x: p.dx, y: p.dy, scale: 0.2, opacity: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.85, ease: 'easeOut' }}
-                className="absolute left-1/2 top-1/2 w-1.5 h-1.5 -ml-0.75 -mt-0.75 rounded-full bg-[#f2c15a]"
-              />
-            ))}
-          </div>
-        )}
-      </AnimatePresence>
-
-      {/* Joyful bounce on milestone unlock */}
-      <motion.div
-        key={celebrationSeq}
-        initial={celebrationSeq > 0 ? { y: 0, scale: 1 } : false}
-        animate={
-          celebrationSeq > 0
-            ? { y: [0, -24, 0, -10, 0], scale: [1, 1.24, 0.95, 1.1, 1] }
-            : { y: 0, scale: 1 }
-        }
-        transition={{ duration: 0.72, ease: 'easeOut' }}
-        className="flex flex-col items-center"
-      >
-        <div className="w-11 h-11 rounded-full p-0.5 bg-[#f2c15a] shadow-[0_0_24px_rgba(242,193,90,0.65)] overflow-hidden">
-          {avatar.mode === 'photo' && avatarUrl ? (
-            <img
-              src={avatarUrl}
-              alt={avatar.name}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover rounded-full"
-            />
-          ) : (
-            <div className="w-full h-full rounded-full bg-[#141317] flex items-center justify-center">
-              <ThreeModelBadge
-                presetId={avatar.presetId || 'traveler-totem'}
-                glbUrl={avatar.mode === '3d-glb' ? avatarUrl : null}
-                size={40}
-              />
-            </div>
-          )}
-        </div>
-        <div className="w-0.5 h-4 bg-gradient-to-b from-[#f2c15a] to-transparent" />
-      </motion.div>
     </motion.div>
   );
 };
@@ -263,11 +207,13 @@ interface SacredTimelineProps {
   resolveMedia: (key: string | undefined) => Promise<string | null>;
   onSelectGoal: (goalId: string) => void;
   onAddRootGoal: () => void;
+  onCreatePurpose: () => void;
+  onPruneBranch: (goalId: string, title: string) => void;
   onOpenArchive: () => void;
   onOpenStorage: () => void;
   onOpenAvatarModal: () => void;
   onRequestOrphanMerge: (goalId: string) => void;
-  onScrollToCamera: () => void;
+  onScrollToTheater: () => void;
 }
 
 export const SacredTimeline: React.FC<SacredTimelineProps> = ({
@@ -282,54 +228,87 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
   resolveMedia,
   onSelectGoal,
   onAddRootGoal,
+  onCreatePurpose,
+  onPruneBranch,
   onOpenArchive,
   onOpenStorage,
   onOpenAvatarModal,
   onRequestOrphanMerge,
-  onScrollToCamera,
+  onScrollToTheater,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState(0.76);
-  const [pan, setPan] = useState({ x: -120, y: 0 });
+  const [zoom, setZoom] = useState(0.68);
+  const [pan, setPan] = useState({ x: -60, y: 0 });
+  const [focusedBranchId, setFocusedBranchId] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
   const [hoveredPast, setHoveredPast] = useState<LifeRecord | null>(null);
 
   const layout = useMemo(
-    () => computeTimelineLayout(lifeRecords, goals, startingPoint),
-    [lifeRecords, goals, startingPoint]
+    () =>
+      computeTimelineLayout(lifeRecords, goals, startingPoint, {
+        zoom,
+        focusedBranchId,
+      }),
+    [lifeRecords, goals, startingPoint, zoom, focusedBranchId]
   );
 
+  const maxVisibleRank = getMaxVisibleRankForZoom(zoom);
   const orphans = useMemo(() => detectOrphanBranches(goals), [goals]);
   const metrics = useMemo(() => computeConsolidationMetrics(goals), [goals]);
+  const hasPurpose = useMemo(() => goals.some((g) => g.isPurpose), [goals]);
 
   const fitTimeline = useCallback(() => {
     const el = viewportRef.current;
     if (!el) return;
     const vw = el.clientWidth || 1440;
-    const vh = el.clientHeight || 720;
-    const targetSpanX = layout.purposeX - layout.pastStartX + 420;
-    const fitZoom = Math.min(0.92, Math.max(0.45, Math.min(vw / targetSpanX, vh / (layout.height + 60))));
-    const centerWorldX = (layout.pastStartX + layout.purposeX) / 2;
+    const vh = el.clientHeight || 700;
+    const targetSpanX = (hasPurpose ? layout.purposeX : layout.startingPointX + 420) - layout.pastStartX + 380;
+    const fitZoom = Math.min(0.84, Math.max(0.46, Math.min(vw / targetSpanX, vh / (layout.height + 20))));
+    const centerWorldX = (layout.pastStartX + (hasPurpose ? layout.purposeX : layout.startingPointX + 260)) / 2;
+    setFocusedBranchId(null);
     setZoom(fitZoom);
     setPan({
       x: vw / 2 - centerWorldX * fitZoom,
       y: vh / 2 - layout.centerY * fitZoom,
     });
-  }, [layout.centerY, layout.pastStartX, layout.purposeX, layout.height]);
+  }, [hasPurpose, layout.centerY, layout.pastStartX, layout.purposeX, layout.startingPointX, layout.height]);
 
   const centerOnNow = useCallback(() => {
     const el = viewportRef.current;
     if (!el) return;
     const vw = el.clientWidth || 1440;
-    const vh = el.clientHeight || 720;
-    const targetZoom = 0.84;
+    const vh = el.clientHeight || 700;
+    const targetZoom = 0.96;
     setZoom(targetZoom);
     setPan({
-      x: vw * 0.36 - layout.startingPointX * targetZoom,
+      x: vw * 0.34 - layout.startingPointX * targetZoom,
       y: vh / 2 - layout.centerY * targetZoom,
     });
   }, [layout.centerY, layout.startingPointX]);
+
+  const focusBranch = useCallback(
+    (goalId: string) => {
+      if (focusedBranchId === goalId) {
+        setFocusedBranchId(null);
+        return;
+      }
+      setFocusedBranchId(goalId);
+      const el = viewportRef.current;
+      const node = layout.goalNodes.find((n) => n.goal.id === goalId);
+      if (el && node) {
+        const vw = el.clientWidth || 1440;
+        const vh = el.clientHeight || 700;
+        const targetZoom = Math.max(zoom, 0.96);
+        setZoom(targetZoom);
+        setPan({
+          x: vw * 0.38 - node.x * targetZoom,
+          y: vh / 2 - node.y * targetZoom,
+        });
+      }
+    },
+    [focusedBranchId, layout.goalNodes, zoom]
+  );
 
   useEffect(() => {
     fitTimeline();
@@ -357,68 +336,74 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    // Allow vertical scroll down to the Film Camera section naturally unless Ctrl/Meta held or Shift scrolling horizontally
+    // Allow natural page scroll down to the Time Theater unless Ctrl/Meta held or horizontal wheel
     if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
       return;
     }
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      const factor = e.deltaY > 0 ? 0.92 : 1.08;
-      setZoom((prev) => Math.max(0.38, Math.min(1.5, prev * factor)));
+      const factor = e.deltaY > 0 ? 0.92 : 1.09;
+      setZoom((prev) => Math.max(0.42, Math.min(1.55, prev * factor)));
     } else {
       setPan((prev) => ({ x: prev.x - e.deltaX, y: prev.y }));
     }
   };
 
-  const spineGlowOpacity = 0.25 + layout.consolidationRatio * 0.45;
-  const spineStrokeWidth = 2.6 + layout.consolidationRatio * 2.8;
+  const spineStrokeWidth = 4.2 + layout.consolidationRatio * 2.8;
+  const zoomTierLabel =
+    maxVisibleRank === Number.POSITIVE_INFINITY
+      ? 'Deep · Rank 4+'
+      : maxVisibleRank === 3
+      ? 'Expanded · Rank 3'
+      : focusedBranchId
+      ? 'Branch Expanded'
+      : 'Overview · Rank 2';
 
   return (
     <section
       id="sacred-timeline-section"
       aria-label="Sacred Timeline"
-      className="relative w-full h-[calc(100vh-4rem)] min-h-[680px] cosmic-canvas overflow-hidden flex flex-col border-b border-white/[0.08]"
+      className="relative w-full h-[calc(100vh-4rem)] min-h-[680px] cosmic-canvas overflow-hidden flex flex-col border-b border-[#d96226]/25"
     >
-      {/* Quiet workspace strip inside top of canvas */}
+      {/* Top workspace control strip */}
       <div className="relative z-20 px-6 md:px-10 pt-5 pb-3 flex flex-wrap items-end justify-between gap-6 pointer-events-none">
         <div className="pointer-events-auto">
-          <div className="flex items-center gap-3 text-xs text-[#9a948a]">
+          <div className="flex items-center gap-3 text-xs text-[#a69987]">
+            <span className="font-mono text-[#ef7835]">TVA Temporal Monitor</span>
+            <span aria-hidden="true">·</span>
             <span>{storageStatus.label}</span>
             <span aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">
-              {metrics.completedMilestones} / {metrics.totalMilestones} micro-steps unlocked
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono tabular-nums">
-              {Math.round(layout.consolidationRatio * 100)}% unified
+              {metrics.completedMilestones}/{metrics.totalMilestones} steps unlocked
             </span>
           </div>
-          <h1 className="mt-1 font-display text-2xl md:text-3xl font-semibold tracking-tight text-[#f4f1ea]">
-            Your path converges into one purpose
+          <h1 className="mt-1 font-display text-2xl md:text-3xl font-semibold tracking-tight text-[#f4ece0]">
+            The Sacred Timeline
           </h1>
         </div>
 
         <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={onAddRootGoal}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#18171c] text-[#f4f1ea] hover:bg-[#232129] border border-white/[0.1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={hasPurpose ? onAddRootGoal : onCreatePurpose}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#1d1612] text-[#f4ece0] hover:bg-[#2a201a] border border-[#f2b949]/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-[#e5a93c]" />
-            Add Goal
+            <Plus className="w-3.5 h-3.5 text-[#f2b949]" />
+            {hasPurpose ? 'Add Goal' : 'Set Purpose'}
           </button>
           <button
             type="button"
             onClick={onOpenAvatarModal}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#18171c] text-[#f4f1ea] hover:bg-[#232129] border border-white/[0.1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium bg-[#1d1612] text-[#f4ece0] hover:bg-[#2a201a] border border-white/[0.1] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={`Avatar: ${avatar.name}`}
           >
-            <User className="w-3.5 h-3.5 text-[#e5a93c]" />
+            <User className="w-3.5 h-3.5 text-[#2eb872]" />
             Avatar
           </button>
           <button
             type="button"
             onClick={onOpenStorage}
-            className="px-3 py-2 rounded-lg text-xs font-medium text-[#b5afa4] hover:text-[#f4f1ea] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3 py-2 rounded-lg text-xs font-medium text-[#b8ab98] hover:text-[#f8d47b] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Connect Vault
           </button>
@@ -432,18 +417,19 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             initial={{ opacity: 0, y: -12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
-            className="absolute top-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg bg-[#1c1a14] border border-[#e5a93c]/50 text-xs text-[#f9e5b3] shadow-lg pointer-events-none whitespace-nowrap"
+            className="absolute top-24 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg bg-[#142019] border border-[#2eb872]/60 text-xs text-[#9df5c8] shadow-lg pointer-events-none whitespace-nowrap"
           >
             {lastCelebrationText}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Interactive Zoom/Pan Canvas */}
+      {/* Interactive Semantic-Zoom / Pan Timeline Canvas */}
       <div
         ref={viewportRef}
         data-testid="timeline-viewport"
         data-consolidation={layout.consolidationRatio.toFixed(2)}
+        data-zoom-tier={maxVisibleRank === Number.POSITIVE_INFINITY ? 'deep' : maxVisibleRank === 3 ? 'expanded' : 'overview'}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
@@ -460,7 +446,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             transition: isDragging ? 'none' : 'transform 280ms cubic-bezier(0.16, 1, 0.3, 1)',
           }}
         >
-          {/* Subtle coordinate grid hairlines */}
+          {/* SVG luminous Sacred Timeline spine + converging future branches */}
           <svg
             width={layout.width}
             height={layout.height}
@@ -468,190 +454,235 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             className="absolute inset-0 pointer-events-none"
           >
             <defs>
-              <filter id="spineGlow" x="-20%" y="-80%" width="140%" height="260%">
-                <feGaussianBlur stdDeviation="7" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <linearGradient id="spineGradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="rgba(180,170,152,0.18)" />
-                <stop offset="35%" stopColor="rgba(229,169,60,0.8)" />
-                <stop offset="100%" stopColor="#f8df9c" />
+              <linearGradient id="tvaPastSpine" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#2eb872" stopOpacity="0.72" />
+                <stop offset="55%" stopColor="#f2b949" stopOpacity="0.96" />
+                <stop offset="100%" stopColor="#ffdfa0" stopOpacity="1" />
+              </linearGradient>
+              <linearGradient id="tvaFutureSpine" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#ffdfa0" stopOpacity="0.92" />
+                <stop offset="50%" stopColor="#f2b949" stopOpacity="0.9" />
+                <stop offset="100%" stopColor="#f8d47b" stopOpacity="1" />
               </linearGradient>
             </defs>
 
             {/* Zone labels inside canvas */}
             <text
-              x={layout.pastStartX}
-              y={66}
-              fill="rgba(154,148,138,0.65)"
-              fontSize="12"
+              x={layout.pastStartX - 30}
+              y={74}
+              fill="rgba(46,184,114,0.82)"
+              fontSize="13"
               fontFamily="IBM Plex Mono, monospace"
             >
-              Past Archive · {lifeRecords.length} records
+              Past Archive · {lifeRecords.length} Chronological Records
             </text>
             <text
-              x={layout.startingPointX + 46}
-              y={66}
-              fill="rgba(229,169,60,0.78)"
-              fontSize="12"
+              x={layout.startingPointX + 52}
+              y={74}
+              fill="rgba(242,185,73,0.86)"
+              fontSize="13"
               fontFamily="IBM Plex Mono, monospace"
             >
-              Future Roadmap · Branches converge into Purpose
+              {hasPurpose
+                ? `Future Roadmap · ${zoomTierLabel}`
+                : 'Future Timeline Unwritten'}
             </text>
 
-            {/* Soft axis hairline tick marks */}
-            {Array.from({ length: Math.floor(layout.width / 180) }).map((_, i) => {
-              const tx = i * 180;
-              return (
+            {/* Thick luminous single line for the PAST timeline (layered glow strokes, zero heavy blur filter) */}
+            <line
+              x1={layout.pastStartX - 90}
+              y1={layout.centerY}
+              x2={layout.startingPointX}
+              y2={layout.centerY}
+              stroke="#d96226"
+              strokeOpacity="0.14"
+              strokeWidth={spineStrokeWidth + 32}
+              strokeLinecap="round"
+            />
+            <line
+              x1={layout.pastStartX - 90}
+              y1={layout.centerY}
+              x2={layout.startingPointX}
+              y2={layout.centerY}
+              stroke="#f2b949"
+              strokeOpacity="0.24"
+              strokeWidth={spineStrokeWidth + 16}
+              strokeLinecap="round"
+            />
+            <line
+              x1={layout.pastStartX - 90}
+              y1={layout.centerY}
+              x2={layout.startingPointX}
+              y2={layout.centerY}
+              stroke="url(#tvaPastSpine)"
+              strokeWidth={spineStrokeWidth + 3.5}
+              strokeLinecap="round"
+            />
+
+            {/* Luminous continuation spine from Initial Point toward Purpose */}
+            {hasPurpose && (
+              <>
                 <line
-                  key={tx}
-                  x1={tx}
-                  y1={layout.centerY - 8}
-                  x2={tx}
-                  y2={layout.centerY + 8}
-                  stroke="rgba(255,255,255,0.08)"
-                  strokeWidth="1"
-                />
-              );
-            })}
-
-            {/* Future branches & convergence paths */}
-            {layout.branches.map((branch) => {
-              if (branch.kind === 'spine') {
-                return (
-                  <g key={branch.id}>
-                    <path
-                      d={branch.pathD}
-                      fill="none"
-                      stroke="#e5a93c"
-                      strokeOpacity={spineGlowOpacity}
-                      strokeWidth={spineStrokeWidth + 8}
-                      filter="url(#spineGlow)"
-                    />
-                    <path
-                      d={branch.pathD}
-                      fill="none"
-                      stroke="url(#spineGradient)"
-                      strokeWidth={spineStrokeWidth}
-                      strokeLinecap="round"
-                    />
-                  </g>
-                );
-              }
-
-              const isMerge = branch.kind === 'merge';
-              const strokeOpacity = branch.isUnmerged
-                ? 0.72
-                : Math.min(0.95, 0.34 + branch.completionRatio * 0.56);
-              const strokeWidth = Math.max(
-                1.5,
-                (branch.rank === 2 ? 2.6 : 1.7) + branch.completionRatio * 1.6
-              );
-
-              return (
-                <path
-                  key={branch.id}
-                  d={branch.pathD}
-                  fill="none"
-                  stroke={branch.accentColor}
-                  strokeOpacity={strokeOpacity}
-                  strokeWidth={strokeWidth}
-                  strokeDasharray={branch.isUnmerged ? '7 6' : isMerge ? 'none' : 'none'}
+                  x1={layout.startingPointX}
+                  y1={layout.centerY}
+                  x2={layout.purposeX}
+                  y2={layout.centerY}
+                  stroke="#d96226"
+                  strokeOpacity={0.1 + layout.consolidationRatio * 0.1}
+                  strokeWidth={spineStrokeWidth + 28}
                   strokeLinecap="round"
-                  style={{ transition: 'd 420ms ease, stroke-opacity 320ms ease, stroke-width 320ms ease' }}
                 />
-              );
-            })}
+                <line
+                  x1={layout.startingPointX}
+                  y1={layout.centerY}
+                  x2={layout.purposeX}
+                  y2={layout.centerY}
+                  stroke="#f2b949"
+                  strokeOpacity={0.18 + layout.consolidationRatio * 0.16}
+                  strokeWidth={spineStrokeWidth + 12}
+                  strokeLinecap="round"
+                />
+              </>
+            )}
+            <line
+              x1={layout.startingPointX}
+              y1={layout.centerY}
+              x2={hasPurpose ? layout.purposeX : layout.startingPointX + 420}
+              y2={layout.centerY}
+              stroke="url(#tvaFutureSpine)"
+              strokeOpacity={hasPurpose ? 0.62 + layout.consolidationRatio * 0.34 : 0.36}
+              strokeWidth={hasPurpose ? spineStrokeWidth : 3}
+              strokeDasharray={hasPurpose ? undefined : '10 10'}
+              strokeLinecap="round"
+            />
 
-            {/* Connector lines from past milestones to central spine */}
-            {layout.pastNodes.map((p) => (
-              <line
-                key={`stem-${p.record.id}`}
-                x1={p.x}
-                y1={layout.centerY}
-                x2={p.x}
-                y2={p.y}
-                stroke="rgba(244,241,234,0.22)"
-                strokeWidth="1.2"
-              />
-            ))}
+            {/* Converging future branches */}
+            {layout.branches
+              .filter((b) => b.kind !== 'spine')
+              .map((branch) => {
+                const strokeOpacity = branch.isUnmerged
+                  ? 0.78
+                  : Math.min(0.95, 0.38 + branch.completionRatio * 0.55);
+                const strokeWidth = Math.max(
+                  1.7,
+                  (branch.rank === 2 ? 2.8 : 1.9) + branch.completionRatio * 1.6
+                );
+                return (
+                  <path
+                    key={branch.id}
+                    d={branch.pathD}
+                    fill="none"
+                    stroke={branch.isUnmerged ? '#ef7835' : branch.accentColor}
+                    strokeOpacity={strokeOpacity}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={branch.isUnmerged ? '7 6' : undefined}
+                    strokeLinecap="round"
+                    style={{ transition: 'd 420ms ease, stroke-opacity 320ms ease, stroke-width 320ms ease' }}
+                  />
+                );
+              })}
           </svg>
 
-          {/* Past Life Archive milestone nodes */}
+          {/* Past Life Archive records aligned STRICTLY ON the single thick luminous line (y = centerY) */}
           {layout.pastNodes.map((p) => (
-            <button
+            <div
               key={p.record.id}
-              type="button"
-              onClick={onOpenArchive}
-              onMouseEnter={() => setHoveredPast(p.record)}
-              onMouseLeave={() => setHoveredPast(null)}
-              onFocus={() => setHoveredPast(p.record)}
-              onBlur={() => setHoveredPast(null)}
-              style={{ left: p.x, top: p.y }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center cursor-pointer group z-10 focus-visible:outline-2 focus-visible:outline-[#e5a93c] rounded-md"
-              aria-label={`Past record: ${p.record.title}`}
+              style={{ left: p.x, top: layout.centerY }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-10"
             >
-              {p.side === 'top' && (
-                <span className="mb-2 w-[150px] text-center text-[11px] leading-tight text-[#d8d3c9] group-hover:text-[#f4f1ea]">
-                  <span className="block font-mono text-[10px] text-[#8f897e] tabular-nums">
+              <button
+                type="button"
+                onClick={onOpenArchive}
+                onMouseEnter={() => setHoveredPast(p.record)}
+                onMouseLeave={() => setHoveredPast(null)}
+                onFocus={() => setHoveredPast(p.record)}
+                onBlur={() => setHoveredPast(null)}
+                className="relative flex items-center justify-center cursor-pointer group focus-visible:outline-2 focus-visible:outline-[#f2b949] rounded-full"
+                aria-label={`Past record: ${p.record.title} (${p.record.startDate})`}
+              >
+                {/* Clean milestone node directly centered on the thick line */}
+                <span className="w-5 h-5 rounded-full bg-[#120e0b] border-[2.5px] border-[#f8d47b] shadow-[0_0_16px_rgba(242,185,73,0.65)] group-hover:scale-125 group-hover:bg-[#2eb872] group-hover:border-[#9df5c8] transition-all" />
+
+                {/* Clean, non-overlapping label directly above or below the thick line */}
+                <span
+                  className={`pointer-events-none absolute left-1/2 -translate-x-1/2 w-[168px] text-center ${
+                    p.side === 'top' ? 'bottom-[calc(100%+20px)]' : 'top-[calc(100%+20px)]'
+                  }`}
+                >
+                  <span className="block font-mono text-[13.5px] font-medium text-[#f2b949] tabular-nums">
                     {p.record.startDate.slice(0, 7)}
                   </span>
-                  <span className="block font-medium line-clamp-2">{p.record.title}</span>
-                </span>
-              )}
-              <span className="w-3.5 h-3.5 rounded-full bg-[#1a181f] border border-[#b7b0a2] group-hover:border-[#f2c15a] group-hover:bg-[#e5a93c] transition-colors" />
-              {p.side === 'bottom' && (
-                <span className="mt-2 w-[150px] text-center text-[11px] leading-tight text-[#d8d3c9] group-hover:text-[#f4f1ea]">
-                  <span className="block font-medium line-clamp-2">{p.record.title}</span>
-                  <span className="block font-mono text-[10px] text-[#8f897e] tabular-nums">
-                    {p.record.startDate.slice(0, 7)}
+                  <span className="mt-0.5 block text-[14.5px] leading-snug font-medium text-[#f4ece0] line-clamp-2 group-hover:text-white">
+                    {p.record.title}
                   </span>
                 </span>
-              )}
-            </button>
+              </button>
+            </div>
           ))}
 
-          {/* Starting Point Anchor ("Where I Stand Now") */}
+          {/* Initial Point Anchor ("Where I Stand Now") */}
           <button
             type="button"
             onClick={onOpenArchive}
             style={{ left: layout.startingPointX, top: layout.centerY }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f2c15a] rounded-full"
+            className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center cursor-pointer group focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#f8d47b] rounded-full"
             aria-label="Starting Point: Where I Stand Now"
           >
-            <div className="w-7 h-7 rounded-full bg-[#f4f1ea] border-[3px] border-[#e5a93c] shadow-[0_0_28px_rgba(242,193,90,0.65)] group-hover:scale-110 transition-transform" />
-            <div className="mt-3 w-[170px] text-center pointer-events-none">
-              <div className="font-mono text-[10px] text-[#e5a93c] tabular-nums">
+            <div className="w-8 h-8 rounded-full bg-[#fff5e2] border-[3px] border-[#2eb872] shadow-[0_0_32px_rgba(46,184,114,0.65),0_0_18px_rgba(242,185,73,0.6)] group-hover:scale-110 transition-transform" />
+            <div className="mt-3 w-[190px] text-center pointer-events-none">
+              <div className="font-mono text-[13px] text-[#3ed486] tabular-nums">
                 {layout.startingPointDate}
               </div>
-              <div className="text-xs font-semibold text-[#f4f1ea]">
+              <div className="text-[14px] font-semibold text-[#f4ece0]">
                 {startingPoint.label || 'Where I Stand Now'}
               </div>
             </div>
           </button>
 
-          {/* Tiny Custom Avatar marching along the Sacred Timeline */}
-          <AvatarMarker
-            x={layout.avatarX}
-            y={layout.avatarY}
-            avatar={avatar}
-            celebrationSeq={celebrationSeq}
-            resolveMedia={resolveMedia}
-          />
+          {/* Cute Animated Miniature Loki standing directly on the golden spine (advancing as milestones unlock) */}
+          <motion.div
+            className="absolute z-30 -translate-x-1/2 -translate-y-full pointer-events-none"
+            animate={{ left: layout.avatarX, top: layout.avatarY - 2 }}
+            transition={{ type: 'spring', stiffness: 115, damping: 17 }}
+            data-testid="timeline-avatar"
+          >
+            <MiniLokiFigure celebrationSeq={celebrationSeq} size={58} />
+          </motion.div>
 
-          {/* Hierarchical Goal Nodes */}
-          {layout.goalNodes.map((pos) => (
-            <GoalNodeButton
-              key={pos.goal.id}
-              pos={pos}
-              isSelected={selectedGoalId === pos.goal.id}
-              onSelect={onSelectGoal}
-              resolveMedia={resolveMedia}
-            />
-          ))}
+          {/* Future empty state right after the Initial Point if Purpose was pruned */}
+          {!hasPurpose && (
+            <div
+              style={{ left: layout.startingPointX + 260, top: layout.centerY }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 z-20 text-center space-y-2.5"
+            >
+              <button
+                type="button"
+                onClick={onCreatePurpose}
+                className="px-5 py-2.5 rounded-xl bg-[#d96226] text-[#fff8ef] font-semibold text-sm hover:bg-[#ef7835] shadow-[0_0_32px_rgba(217,98,38,0.45)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                Define New Purpose
+              </button>
+              <p className="font-mono text-[11px] text-[#a69987] max-w-[230px]">
+                Past timeline intact · chart a new future
+              </p>
+            </div>
+          )}
+
+          {/* Visible Goal Nodes (semantic zoom controlled) */}
+          <AnimatePresence>
+            {layout.goalNodes.map((pos) => (
+              <GoalNodeButton
+                key={pos.goal.id}
+                pos={pos}
+                isSelected={selectedGoalId === pos.goal.id}
+                isFocusedBranch={focusedBranchId === pos.goal.id}
+                onSelect={onSelectGoal}
+                onExpandBranch={focusBranch}
+                onPruneBranch={onPruneBranch}
+                resolveMedia={resolveMedia}
+              />
+            ))}
+          </AnimatePresence>
         </div>
 
         {/* Past Milestone Hover Preview Card */}
@@ -661,23 +692,23 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="absolute left-6 bottom-6 z-30 max-w-sm bg-[#141317]/95 border border-white/[0.1] rounded-xl p-4 shadow-xl pointer-events-none"
+              className="absolute left-6 bottom-6 z-30 max-w-sm bg-[#16120f]/95 border border-[#f2b949]/30 rounded-xl p-4 shadow-xl pointer-events-none"
             >
-              <div className="text-[11px] font-mono text-[#a8a196] tabular-nums">
+              <div className="text-[11px] font-mono text-[#a69987] tabular-nums">
                 {hoveredPast.startDate}
                 {hoveredPast.endDate ? ` – ${hoveredPast.endDate}` : ''} · {hoveredPast.category}
               </div>
-              <div className="mt-1 font-display text-base font-semibold text-[#f4f1ea]">
+              <div className="mt-1 font-display text-base font-semibold text-[#f4ece0]">
                 {hoveredPast.title}
               </div>
-              <div className="text-xs text-[#e5a93c]">{hoveredPast.organization}</div>
+              <div className="text-xs text-[#ef7835]">{hoveredPast.organization}</div>
               {hoveredPast.description && (
-                <p className="mt-1.5 text-xs text-[#c7c1b6] leading-relaxed line-clamp-3">
+                <p className="mt-1.5 text-xs text-[#d6c9b8] leading-relaxed line-clamp-3">
                   {hoveredPast.description}
                 </p>
               )}
               {hoveredPast.impact && (
-                <div className="mt-2 pt-2 border-t border-white/[0.06] text-[11px] text-[#9a948a]">
+                <div className="mt-2 pt-2 border-t border-white/[0.08] text-[11px] text-[#3ed486]">
                   {hoveredPast.impact}
                 </div>
               )}
@@ -685,49 +716,53 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           )}
         </AnimatePresence>
 
-        {/* Orphaned branch notice (compact bottom-left above scroll hint) */}
+        {/* Orphaned branch notice */}
         {orphans.length > 0 && !hoveredPast && (
-          <div className="absolute left-6 bottom-6 z-30 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1a1513]/95 border border-[#d97757]/45 text-xs">
-            <GitMerge className="w-4 h-4 text-[#d97757] shrink-0" />
-            <span className="text-[#eadfd9]">
+          <div className="absolute left-6 bottom-6 z-30 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1f130e]/95 border border-[#ef7835]/50 text-xs">
+            <GitMerge className="w-4 h-4 text-[#ef7835] shrink-0" />
+            <span className="text-[#f4dfd1]">
               {orphans.length} unmerged branch{orphans.length > 1 ? 'es' : ''}: <strong>{orphans[0].title}</strong>
             </span>
             <button
               type="button"
               onClick={() => onRequestOrphanMerge(orphans[0].id)}
-              className="px-2.5 py-1 rounded-md bg-[#d97757] text-[#0b0b0d] font-semibold hover:bg-[#e58c6e] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 py-1 rounded-md bg-[#d96226] text-[#fff8ef] font-semibold hover:bg-[#ef7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Merge Branch
             </button>
           </div>
         )}
 
-        {/* Bottom-right Timeline Navigation Controls */}
-        <div className="absolute right-6 bottom-6 z-30 flex items-center gap-1.5 bg-[#141317]/92 border border-white/[0.1] rounded-xl p-1.5">
+        {/* Bottom-right Semantic Zoom Controls */}
+        <div className="absolute right-6 bottom-6 z-30 flex items-center gap-1.5 bg-[#16120f]/94 border border-[#d96226]/30 rounded-xl p-1.5 shadow-lg">
+          <span className="hidden sm:inline font-mono text-[10px] text-[#f2b949] px-2 whitespace-nowrap">
+            {zoomTierLabel}
+          </span>
+          <div className="hidden sm:block w-px h-4 bg-white/[0.1]" />
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.38, Number((z - 0.1).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.max(0.42, Number((z - 0.14).toFixed(2))))}
             aria-label="Zoom out timeline"
-            className="p-2 rounded-lg text-[#c7c1b6] hover:text-[#f4f1ea] hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
-          <span className="font-mono text-[11px] tabular-nums text-[#9a948a] w-11 text-center">
+          <span className="font-mono text-[11px] tabular-nums text-[#a69987] w-11 text-center">
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(1.55, Number((z + 0.14).toFixed(2))))}
             aria-label="Zoom in timeline"
-            className="p-2 rounded-lg text-[#c7c1b6] hover:text-[#f4f1ea] hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="p-2 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
             <ZoomIn className="w-4 h-4" />
           </button>
-          <div className="w-px h-4 bg-white/[0.1] mx-1" />
+          <div className="w-px h-4 bg-white/[0.1] mx-0.5" />
           <button
             type="button"
             onClick={centerOnNow}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7c1b6] hover:text-[#f4f1ea] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Compass className="w-3.5 h-3.5" />
             Now
@@ -735,20 +770,20 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           <button
             type="button"
             onClick={fitTimeline}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7c1b6] hover:text-[#f4f1ea] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             Fit
           </button>
         </div>
 
-        {/* Scroll down hint into The Film Camera */}
+        {/* Scroll down hint into the TVA Time Theater */}
         <button
           type="button"
-          onClick={onScrollToCamera}
-          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 text-xs text-[#9a948a] hover:text-[#f2c15a] transition-colors cursor-pointer"
+          onClick={onScrollToTheater}
+          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 text-xs text-[#a69987] hover:text-[#f8d47b] transition-colors cursor-pointer"
         >
-          <span>Scroll to Film Camera</span>
+          <span>Scroll to Time Theater</span>
           <ChevronDown className="w-3.5 h-3.5" />
         </button>
       </div>

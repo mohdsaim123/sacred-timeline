@@ -81,6 +81,8 @@ export interface AvatarConfig {
   presetId?: ThreePresetId;
 }
 
+export type PhotoEffect = 'none' | 'digicam' | 'old-film';
+
 export interface FilmFrame {
   id: string;
   name: string;
@@ -89,6 +91,7 @@ export interface FilmFrame {
   mimeType: string;
   caption?: string;
   capturedAt: string;
+  photoEffect?: PhotoEffect; // Photos only — ignored/disabled for videos
 }
 
 export interface FilmRoll {

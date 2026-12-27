@@ -173,7 +173,7 @@ export const LifeArchiveDrawer: React.FC<LifeArchiveDrawerProps> = ({
         exit={{ x: '100%' }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl h-full bg-[#101014] border-l border-white/[0.1] flex flex-col"
+        className="w-full max-w-3xl h-full bg-[#130f0c] border-l border-[#d96226]/30 flex flex-col"
       >
         {/* Header */}
         <div className="px-6 py-5 border-b border-white/[0.08] flex items-center justify-between gap-4">
