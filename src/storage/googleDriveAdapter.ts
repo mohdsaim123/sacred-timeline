@@ -136,8 +136,9 @@ export class GoogleDriveAdapter implements StorageAdapter {
   }
 
   private async findOrCreateFolder(name: string, parentId: string): Promise<string> {
+    const escapedName = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     const q = encodeURIComponent(
-      `name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`
+      `name='${escapedName}' and mimeType='application/vnd.google-apps.folder' and '${parentId}' in parents and trashed=false`
     );
     const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)`, {
       headers: this.authHeaders(),

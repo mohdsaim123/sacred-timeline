@@ -217,7 +217,7 @@ export const AISuggestionsModal: React.FC<AISuggestionsModalProps> = ({
                     className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#e5a93c] text-[#0b0b0d] hover:bg-[#f2c15a] cursor-pointer disabled:opacity-50"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    {loading ? 'Analyzing Path…' : 'Ask Gemini for Best Merge'}
+                    {loading ? 'Analyzing Path…' : 'Ask AI for Best Merge'}
                   </button>
                 </div>
 

@@ -116,7 +116,7 @@ export const LifeArchiveDrawer: React.FC<LifeArchiveDrawerProps> = ({
       setSmartPreview(parsed);
       setNotice(`Found ${parsed.length} structured record${parsed.length === 1 ? '' : 's'}. Review and import below.`);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Gemini could not parse this text.');
+      setErrorMsg(err instanceof Error ? err.message : 'AI could not parse this text. Check AI Settings.');
     } finally {
       setSmartLoading(false);
     }
@@ -441,7 +441,7 @@ export const LifeArchiveDrawer: React.FC<LifeArchiveDrawerProps> = ({
           {tab === 'smart' && (
             <div className="space-y-4">
               <p className="text-xs text-[#b5afa4] leading-relaxed">
-                Paste your resume, LinkedIn profile copy, or bio below. Gemini automatically extracts dated roles, education, certifications, awards, events, and projects into structured archive records.
+                Paste your resume, LinkedIn profile copy, or bio below. Your configured AI provider automatically extracts dated roles, education, certifications, awards, events, and projects into structured archive records.
               </p>
               <textarea
                 rows={8}
@@ -457,7 +457,7 @@ export const LifeArchiveDrawer: React.FC<LifeArchiveDrawerProps> = ({
                 className="flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold bg-[#e5a93c] text-[#0b0b0d] hover:bg-[#f2c15a] cursor-pointer disabled:opacity-50"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                {smartLoading ? 'Extracting Life Records…' : 'Parse with Gemini'}
+                {smartLoading ? 'Extracting Life Records…' : 'Parse with AI'}
               </button>
 
               {smartPreview.length > 0 && (

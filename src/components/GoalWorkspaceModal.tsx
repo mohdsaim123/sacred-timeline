@@ -196,7 +196,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
         updatedAt: new Date().toISOString(),
       }));
     } catch (err) {
-      setChatError(err instanceof Error ? err.message : 'Gemini request failed.');
+      setChatError(err instanceof Error ? err.message : 'AI request failed. Check AI Settings.');
     } finally {
       setChatLoading(false);
     }
@@ -784,7 +784,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
             )}
           </div>
 
-          {/* Right Column: Integrated Gemini AI Decision & Strategy Panel */}
+          {/* Right Column: Integrated AI Decision & Strategy Panel */}
           <div className="lg:col-span-5 flex flex-col min-h-0 bg-[#0d0d10]">
             <div className="px-6 py-4 border-b border-white/[0.08] shrink-0">
               <div className="flex items-center justify-between">

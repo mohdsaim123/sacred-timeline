@@ -3,19 +3,23 @@ import { StorageStatus } from '../core/types';
 
 interface HeaderProps {
   storageStatus: StorageStatus;
+  aiLabel: string;
   onJumpTimeline: () => void;
   onJumpTheater: () => void;
   onOpenArchive: () => void;
   onOpenStorage: () => void;
+  onOpenAISettings: () => void;
   onOpenSuggestions: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
   storageStatus,
+  aiLabel,
   onJumpTimeline,
   onJumpTheater,
   onOpenArchive,
   onOpenStorage,
+  onOpenAISettings,
   onOpenSuggestions,
 }) => {
   return (
@@ -59,6 +63,14 @@ export const Header: React.FC<HeaderProps> = ({
           title={storageStatus.detail}
         >
           Storage
+        </button>
+        <button
+          type="button"
+          onClick={onOpenAISettings}
+          className="hover:text-[#f4ece0] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          title={`AI Provider: ${aiLabel}`}
+        >
+          AI ({aiLabel})
         </button>
       </nav>
 

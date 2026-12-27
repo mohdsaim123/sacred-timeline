@@ -1,9 +1,22 @@
+import { AIConfig, loadAIConfig } from '../core/aiConfig';
 import { GoalChatMessage, GoalNode, LifeRecord, SuggestedGoal } from '../core/types';
 
-async function postJson<T>(url: string, body: unknown): Promise<T> {
+function buildAiHeaders(override?: AIConfig): Record<string, string> {
+  const cfg = override ?? loadAIConfig();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'x-ai-provider': cfg.provider,
+    'x-ai-model': cfg.model,
+  };
+  if (cfg.apiKey) headers['x-ai-api-key'] = cfg.apiKey;
+  if (cfg.baseUrl) headers['x-ai-base-url'] = cfg.baseUrl;
+  return headers;
+}
+
+async function postJson<T>(url: string, body: unknown, configOverride?: AIConfig): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: buildAiHeaders(configOverride),
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
@@ -11,6 +24,15 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
     throw new Error(data?.error || `Request failed (${res.status})`);
   }
   return data as T;
+}
+
+export async function testAIConnection(config: AIConfig): Promise<{
+  ok: boolean;
+  provider: string;
+  model: string;
+  reply: string;
+}> {
+  return postJson('/api/ai/test', {}, config);
 }
 
 export async function parseLifeTextWithAI(text: string): Promise<Omit<LifeRecord, 'id'>[]> {

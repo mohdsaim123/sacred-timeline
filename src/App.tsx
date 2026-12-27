@@ -23,11 +23,13 @@ import { SacredTimeline } from './components/SacredTimeline';
 import { GoalWorkspaceModal } from './components/GoalWorkspaceModal';
 import { LifeArchiveDrawer } from './components/LifeArchiveDrawer';
 import { AISuggestionsModal } from './components/AISuggestionsModal';
+import { AISettingsModal } from './components/AISettingsModal';
 import { AvatarSettingsModal } from './components/AvatarSettingsModal';
 import { StorageSettingsModal } from './components/StorageSettingsModal';
 import { TimeTheaterSection } from './components/TimeTheaterSection';
 import { FilmRollModal } from './components/FilmRollModal';
 import { TvaPruneEffectOverlay } from './components/TvaCharacters';
+import { AIConfig, getProviderMeta, loadAIConfig } from './core/aiConfig';
 
 export default function App() {
   const [database, setDatabase] = useState<LifeDatabase>(() => createSeedDatabase());
@@ -38,6 +40,8 @@ export default function App() {
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
+  const [aiSettingsOpen, setAiSettingsOpen] = useState(false);
+  const [aiConfig, setAiConfig] = useState<AIConfig>(() => loadAIConfig());
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [suggestionsModal, setSuggestionsModal] = useState<{
     mode: 'suggest' | 'merge-orphan';
@@ -100,11 +104,12 @@ export default function App() {
       else if (filmModal.open) setFilmModal({ open: false, rollId: null });
       else if (archiveOpen) setArchiveOpen(false);
       else if (storageOpen) setStorageOpen(false);
+      else if (aiSettingsOpen) setAiSettingsOpen(false);
       else if (avatarOpen) setAvatarOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedGoalId, suggestionsModal, filmModal.open, archiveOpen, storageOpen, avatarOpen]);
+  }, [selectedGoalId, suggestionsModal, filmModal.open, archiveOpen, storageOpen, aiSettingsOpen, avatarOpen]);
 
   const rankedGoals = useMemo(() => computeGoalRanks(database.goals), [database.goals]);
   const purpose = useMemo(() => database.goals.find((g) => g.isPurpose) ?? null, [database.goals]);
@@ -468,10 +473,12 @@ export default function App() {
     <div className="min-h-screen w-full bg-[#0c0a09] text-[#f4ece0] flex flex-col" data-hydrated={hydrated}>
       <Header
         storageStatus={storageStatus}
+        aiLabel={getProviderMeta(aiConfig.provider).shortLabel}
         onJumpTimeline={scrollToTimeline}
         onJumpTheater={scrollToTheater}
         onOpenArchive={() => setArchiveOpen(true)}
         onOpenStorage={() => setStorageOpen(true)}
+        onOpenAISettings={() => setAiSettingsOpen(true)}
         onOpenSuggestions={() => setSuggestionsModal({ mode: 'suggest' })}
       />
 
@@ -593,6 +600,14 @@ export default function App() {
             onClearSampleData={handleClearSampleData}
             onRestoreSampleData={handleRestoreSampleData}
             onClose={() => setStorageOpen(false)}
+          />
+        )}
+
+        {aiSettingsOpen && (
+          <AISettingsModal
+            initialConfig={aiConfig}
+            onSave={(cfg) => setAiConfig(cfg)}
+            onClose={() => setAiSettingsOpen(false)}
           />
         )}
 
