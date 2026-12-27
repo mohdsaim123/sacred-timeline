@@ -346,3 +346,36 @@ test('Loki stays right above Where I Stand Now when goals remain, and takes his 
   assert.equal(allComplete.avatarX, allComplete.purposeX);
   assert.ok(allComplete.avatarY < allComplete.centerY - 40);
 });
+
+test('prerequisite child goals (Rank 3+) are always placed strictly BEFORE (left of) their parent node', () => {
+  const base = createSeedDatabase();
+  const purpose = base.goals.find((g) => g.isPurpose)!;
+  const btech = {
+    id: 'btech',
+    title: 'Complete BTech',
+    description: '',
+    notes: '',
+    parentId: purpose.id,
+    mergeTargetId: purpose.id,
+    isPurpose: false,
+    targetDate: '2027-05-01',
+    completed: false,
+    appearance: { type: '3d-preset' as const, presetId: 'orbital-core' as const, accentColor: '#f2b949' },
+    milestones: [],
+    chatHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+  // Even if child targetDate is set later than parent, it must STILL sit before (left of) parent
+  const cg = { ...btech, id: 'cg', title: 'Get 8 CG', parentId: 'btech', mergeTargetId: 'btech', targetDate: '2028-01-01' };
+  const intern = { ...btech, id: 'intern', title: 'Do Internship', parentId: 'btech', mergeTargetId: 'btech', targetDate: '2029-01-01' };
+
+  const layout = computeTimelineLayout(base.lifeRecords, [purpose, btech, cg, intern], base.startingPoint, { zoom: 1.0 });
+  const btechPos = layout.goalNodes.find((n) => n.goal.id === 'btech')!;
+  const cgPos = layout.goalNodes.find((n) => n.goal.id === 'cg')!;
+  const internPos = layout.goalNodes.find((n) => n.goal.id === 'intern')!;
+
+  assert.ok(cgPos.x < btechPos.x, `expected cg (${cgPos.x}) < btech (${btechPos.x})`);
+  assert.ok(internPos.x < btechPos.x, `expected intern (${internPos.x}) < btech (${btechPos.x})`);
+  assert.ok(cgPos.x < internPos.x, 'children should still order left-to-right by their own targetDate');
+});

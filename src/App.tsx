@@ -555,6 +555,7 @@ export default function App() {
               handleAddGoal(parentId, title, description, targetDate, ms);
             }}
             onGoalCompleted={(title) => triggerCelebration(title)}
+            onAddLifeRecord={(record) => handleAddLifeRecords([record])}
             onPruneBranch={handlePruneBranch}
             onResetFuture={handleResetFuture}
             onSelectGoal={(id) => setSelectedGoalId(id)}

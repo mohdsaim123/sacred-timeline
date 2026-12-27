@@ -501,13 +501,15 @@ export function computeTimelineLayout(
     const pairIdx = Math.floor(idx / 2);
     const laneOffset = r2BaseSpread + pairIdx * 118 * spreadFactor;
     const hasExpandedDeeper = maxVisibleRank > 2 || Boolean(focusedId);
+    // When deeper prerequisite ranks (Rank 3+) are visible, place Rank 2 nodes further right
+    // so prerequisite children sit cleanly BEFORE (to the left of) their parent node!
     const progressAlong =
       rank2Goals.length <= 1
         ? hasExpandedDeeper
-          ? 0.30
+          ? 0.68
           : 0.40
         : hasExpandedDeeper
-        ? 0.22 + (idx / Math.max(1, rank2Goals.length - 1)) * 0.30
+        ? 0.56 + (idx / Math.max(1, rank2Goals.length - 1)) * 0.20
         : 0.24 + (idx / Math.max(1, rank2Goals.length - 1)) * 0.42;
     const x = adjustedStartingPointX + futureSpan * progressAlong;
     const y = centerY + sign * laneOffset;
@@ -590,7 +592,8 @@ export function computeTimelineLayout(
     });
   }
 
-  // Place unfinished Rank 3..N siblings chronologically left-to-right by targetDate
+  // Place unfinished Rank 3..N prerequisite siblings strictly BEFORE (left of) their parent node,
+  // ordered left-to-right chronologically by targetDate so prerequisites feed INTO the parent.
   const orderedRanks = Array.from(new Set(orderedDeeper.map((g) => g.rank))).sort((a, b) => a - b);
   for (const r of orderedRanks) {
     for (const [parentId, siblings] of unfinishedChildrenByParent.entries()) {
@@ -598,19 +601,24 @@ export function computeTimelineLayout(
       if (rankSibs.length === 0) continue;
       rankSibs.sort((a, b) => (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31'));
       const parentPos = goalMap.get(parentId);
-      const baseX = parentPos ? parentPos.x : adjustedStartingPointX + futureSpan * 0.3;
+      const parentX = parentPos ? parentPos.x : adjustedStartingPointX + futureSpan * 0.6;
       const baseY = parentPos ? parentPos.y : centerY;
       const dir = baseY <= centerY ? -1 : 1;
       const sibCount = rankSibs.length;
 
+      // Span strictly between origin (startingPointX) and parentX so child.x < parent.x always
+      const spanStartX = Math.max(adjustedStartingPointX + 90, parentX - Math.min(540, Math.max(260, sibCount * 165)));
+      const spanEndX = Math.max(spanStartX + 40, parentX - 165);
+
       rankSibs.forEach((goal, sibIndex) => {
+        const t = sibCount === 1 ? 0.55 : sibIndex / (sibCount - 1);
+        const x = Math.min(parentX - 110, spanStartX + t * (spanEndX - spanStartX));
         const spreadStep = sibCount === 1 ? 0 : sibIndex - (sibCount - 1) / 2;
-        const x = Math.min(purposeX - 210, baseX + 220 + sibIndex * 115);
         const y = Math.max(
-          115,
+          110,
           Math.min(
-            height - 115,
-            sibCount >= 2 ? baseY + spreadStep * 155 * spreadFactor : baseY + dir * 70 * spreadFactor
+            height - 110,
+            sibCount >= 2 ? baseY + spreadStep * 138 * spreadFactor : baseY + dir * 70 * spreadFactor
           )
         );
         const radius = Math.max(20, Math.round(36 - (goal.rank - 2) * 7));
@@ -624,10 +632,13 @@ export function computeTimelineLayout(
           hiddenChildCount: 0,
         });
 
-        const dx = x - baseX;
+        // Outgoing curve flows strictly left-to-right from the spine into this prerequisite child
+        const startX = adjustedStartingPointX;
+        const startY = centerY;
+        const dx = x - startX;
         outgoingCurves.set(goal.id, {
-          p0: { x: baseX, y: baseY },
-          p1: { x: baseX + dx * 0.52, y: baseY },
+          p0: { x: startX, y: startY },
+          p1: { x: startX + dx * 0.52, y: startY },
           p2: { x: x - dx * 0.42, y },
           p3: { x, y },
         });
@@ -702,16 +713,17 @@ export function computeTimelineLayout(
       continue;
     }
 
-    // Outgoing curve from parent (or Starting Point for Rank 2)
+    // Outgoing curve flows strictly left-to-right from the spine into this node
+    // (so prerequisite Rank 3+ children branch forward BEFORE merging into their parent!)
     const parentPos = g.parentId ? goalMap.get(g.parentId) : undefined;
-    const isDirectFromSpine = !parentPos || parentPos.goal.isPurpose;
-    const startX = isDirectFromSpine ? adjustedStartingPointX : parentPos.x;
-    const startY = isDirectFromSpine ? centerY : parentPos.y;
+    const isPrerequisiteChild = Boolean(parentPos && !parentPos.goal.isPurpose && pos.x < parentPos.x);
+    const startX = adjustedStartingPointX;
+    const startY = centerY;
     const dx = pos.x - startX;
 
     branches.push({
       id: `out-${g.id}`,
-      fromGoalId: parentPos?.goal.id,
+      fromGoalId: isPrerequisiteChild ? undefined : parentPos?.goal.id,
       toGoalId: g.id,
       pathD: `M ${startX} ${startY} C ${startX + dx * 0.52} ${startY}, ${pos.x - dx * 0.42} ${pos.y}, ${pos.x} ${pos.y}`,
       rank: g.rank,
@@ -721,13 +733,14 @@ export function computeTimelineLayout(
       accentColor: accent,
     });
 
-    // Convergence / Merging curve back into mergeTarget (or parent / Purpose)
+    // Convergence / Merging curve flows left-to-right INTO parent (or Purpose)
     const mergeNode =
+      parentPos ||
       (g.mergeTargetId ? goalMap.get(g.mergeTargetId) : undefined) ||
       (purpose ? goalMap.get(purpose.id) : undefined);
 
     if (mergeNode && mergeNode.goal.id !== g.id) {
-      const targetX = mergeNode.goal.isPurpose ? purposeX : Math.max(pos.x + 120, mergeNode.x);
+      const targetX = mergeNode.goal.isPurpose ? purposeX : mergeNode.x;
       const targetY = mergeNode.y;
       const mdx = targetX - pos.x;
       branches.push({

@@ -19,6 +19,8 @@ import {
 import {
   GoalMemoryPhoto,
   GoalNode,
+  LIFE_CATEGORIES,
+  LifeCategory,
   LifeRecord,
   SuggestedGoal,
   ThreePresetId,
@@ -237,6 +239,7 @@ interface GoalWorkspaceModalProps {
   onToggleMilestone: (goalId: string, milestoneId: string) => void;
   onAddChildGoal: (parentId: string, title: string, description: string, targetDate: string, milestones?: string[]) => void;
   onGoalCompleted?: (title: string) => void;
+  onAddLifeRecord?: (record: LifeRecord) => void;
   onPruneBranch: (goalId: string, title: string) => void;
   onResetFuture: () => void;
   onSelectGoal: (goalId: string) => void;
@@ -255,6 +258,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   onToggleMilestone,
   onAddChildGoal,
   onGoalCompleted,
+  onAddLifeRecord,
   onPruneBranch,
   onResetFuture,
   onSelectGoal,
@@ -275,6 +279,23 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   const [activeTab, setActiveTab] = useState<'editor' | 'branches'>('editor');
   const [memoryViewerIndex, setMemoryViewerIndex] = useState<number | null>(null);
   const [memoryUploading, setMemoryUploading] = useState(false);
+  const [archivePromptOpen, setArchivePromptOpen] = useState(false);
+  const [archiveCategory, setArchiveCategory] = useState<LifeCategory>('Custom Personal Milestones');
+  const [archiveOrg, setArchiveOrg] = useState('Personal Goal');
+  const [archiveDate, setArchiveDate] = useState(() => goal.completedDate || new Date().toISOString().slice(0, 10));
+
+  useEffect(() => {
+    if (!archivePromptOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        e.preventDefault();
+        setArchivePromptOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [archivePromptOpen]);
 
   const mediaUrl = useResolvedMediaUrl(goal.appearance.mediaKey, resolveMedia);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
@@ -284,6 +305,14 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
   }, [goal.chatHistory.length, chatLoading]);
 
   const childBranches = allGoals.filter((g) => g.parentId === goal.id);
+  const parentGoal = goal.parentId ? allGoals.find((g) => g.id === goal.parentId) ?? null : null;
+  const targetAfterParent = Boolean(
+    parentGoal &&
+      !parentGoal.isPurpose &&
+      parentGoal.targetDate &&
+      goal.targetDate &&
+      goal.targetDate > parentGoal.targetDate
+  );
   const descendantIds = getDescendantGoalIds(allGoals, goal.id);
   const descendantCount = descendantIds.size;
   const isSelfCompleted = isGoalMarkedComplete(goal);
@@ -313,7 +342,39 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
         updatedAt: nowIso,
       }));
       onGoalCompleted?.(goal.title);
+      if (onAddLifeRecord) {
+        setArchiveDate(dateStr);
+        setArchiveOrg('Personal Goal');
+        setArchiveCategory('Custom Personal Milestones');
+        setArchivePromptOpen(true);
+      }
     }
+  };
+
+  const handleConfirmSaveToArchive = () => {
+    if (!onAddLifeRecord) {
+      setArchivePromptOpen(false);
+      return;
+    }
+    const doneSteps = goal.milestones.filter((m) => m.completed).length;
+    const record: LifeRecord = {
+      id: createId('rec'),
+      title: goal.title.trim() || 'Completed Goal',
+      category: archiveCategory,
+      organization: archiveOrg.trim() || 'Personal Goal',
+      startDate: archiveDate || goal.completedDate || todayIso,
+      description: goal.description || goal.notes || `Completed goal from Sacred Timeline.`,
+      impact: doneSteps > 0 ? `Completed ${doneSteps}/${goal.milestones.length} milestones` : undefined,
+      mediaKey:
+        goal.memoryPhotos && goal.memoryPhotos.length > 0
+          ? goal.memoryPhotos[0].mediaKey
+          : goal.appearance.type === 'photo'
+          ? goal.appearance.mediaKey
+          : undefined,
+    };
+    onAddLifeRecord(record);
+    setArchivePromptOpen(false);
+    setUploadNotice(`Saved "${record.title}" to your Life Archive.`);
   };
 
   const handleMemoryPhotosUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -624,6 +685,7 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                     <input
                       id="goal-date-input"
                       type="date"
+                      max={parentGoal && !parentGoal.isPurpose && parentGoal.targetDate ? parentGoal.targetDate : undefined}
                       value={goal.targetDate}
                       onChange={(e) =>
                         onUpdateGoal(goal.id, (prev) => ({
@@ -632,8 +694,15 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
                           updatedAt: new Date().toISOString(),
                         }))
                       }
-                      className="w-full px-3.5 py-2.5 rounded-lg bg-[#17161b] border border-white/[0.1] text-sm text-[#f4f1ea] font-mono tabular-nums focus:outline-none focus:border-[#e5a93c]"
+                      className={`w-full px-3.5 py-2.5 rounded-lg bg-[#17161b] border text-sm text-[#f4f1ea] font-mono tabular-nums focus:outline-none ${
+                        targetAfterParent ? 'border-[#ef7835]' : 'border-white/[0.1] focus:border-[#e5a93c]'
+                      }`}
                     />
+                    {targetAfterParent && parentGoal && (
+                      <p className="mt-1 text-[11px] text-[#f0b4a2]">
+                        Tip: this prerequisite sits before <strong>{parentGoal.title}</strong> ({parentGoal.targetDate}) on the timeline.
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1244,6 +1313,118 @@ export const GoalWorkspaceModal: React.FC<GoalWorkspaceModalProps> = ({
           </div>
         </div>
       </motion.div>
+
+      <AnimatePresence>
+        {archivePromptOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setArchivePromptOpen(false)}
+            className="fixed inset-0 z-[85] bg-black/80 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save completed goal to Life Archive"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-[#130f0c] border border-[#3ed486]/45 rounded-2xl p-6 shadow-2xl space-y-4"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div className="font-mono text-[10.5px] uppercase tracking-wider text-[#7cf0b4]">
+                    Goal Completed
+                  </div>
+                  <h3 className="font-display text-lg font-semibold text-[#f4f1ea] mt-0.5">
+                    Add to Life Archive?
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setArchivePromptOpen(false)}
+                  aria-label="Close prompt"
+                  className="p-1 text-[#9a948a] hover:text-[#f4f1ea] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <p className="text-xs text-[#c7c1b6] leading-relaxed">
+                Would you like to save <strong className="text-[#f4f1ea]">"{goal.title}"</strong> as a permanent record in your Life Archive?
+              </p>
+
+              <div className="space-y-3">
+                <div>
+                  <label htmlFor="archive-prompt-category" className="block text-[11px] text-[#9a948a] mb-1">
+                    Category
+                  </label>
+                  <select
+                    id="archive-prompt-category"
+                    value={archiveCategory}
+                    onChange={(e) => setArchiveCategory(e.target.value as LifeCategory)}
+                    className="w-full px-3 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-xs text-[#f4f1ea] focus:outline-none focus:border-[#3ed486]"
+                  >
+                    {LIFE_CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label htmlFor="archive-prompt-org" className="block text-[11px] text-[#9a948a] mb-1">
+                      Organization / Context
+                    </label>
+                    <input
+                      id="archive-prompt-org"
+                      type="text"
+                      value={archiveOrg}
+                      onChange={(e) => setArchiveOrg(e.target.value)}
+                      placeholder="Personal Goal"
+                      className="w-full px-3 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-xs text-[#f4f1ea] focus:outline-none focus:border-[#3ed486]"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="archive-prompt-date" className="block text-[11px] text-[#9a948a] mb-1">
+                      Completed Date
+                    </label>
+                    <input
+                      id="archive-prompt-date"
+                      type="date"
+                      value={archiveDate}
+                      onChange={(e) => setArchiveDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg bg-[#17161b] border border-white/[0.1] text-xs font-mono tabular-nums text-[#f4f1ea] focus:outline-none focus:border-[#3ed486]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setArchivePromptOpen(false)}
+                  className="px-3.5 py-2 rounded-lg text-xs text-[#b8ab98] hover:text-[#f4ece0] hover:bg-white/[0.05] cursor-pointer"
+                >
+                  Skip
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmSaveToArchive}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold bg-[#2eb872] text-[#0c0a09] hover:bg-[#3ed486] cursor-pointer"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Yes, Save to Archive
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {memoryViewerIndex !== null && memoryPhotos.length > 0 && (

@@ -342,7 +342,7 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
       ref={sectionRef}
       id="time-theater-section"
       aria-label="Time Theater"
-      className="relative min-h-screen w-full scroll-mt-16 tva-theater-wall px-6 md:px-10 py-8 md:py-9 overflow-hidden"
+      className="relative isolate z-10 min-h-screen w-full scroll-mt-16 tva-theater-wall px-6 md:px-10 py-8 md:py-9 overflow-hidden"
     >
       {/* Architectural Time Theater wall graphic inspired by Loki Room 25, framed cleanly beside the screen */}
       <div

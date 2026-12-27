@@ -449,12 +449,29 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
+  const clampPan = useCallback(
+    (nextX: number, nextY: number, currentZoom = zoom) => {
+      const vw = viewportRef.current?.clientWidth || 1280;
+      const vh = viewportRef.current?.clientHeight || 560;
+      const contentW = layout.width * currentZoom;
+      const contentH = layout.height * currentZoom;
+      const minX = Math.min(vw * 0.25 - contentW, -120);
+      const maxX = vw * 0.72;
+      const minY = Math.min(vh * 0.35 - contentH, -160);
+      const maxY = Math.max(vh * 0.65, 200);
+      return {
+        x: Math.max(minX, Math.min(maxX, nextX)),
+        y: Math.max(minY, Math.min(maxY, nextY)),
+      };
+    },
+    [layout.width, layout.height, zoom]
+  );
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDragging || !dragStartRef.current) return;
-    setPan({
-      x: dragStartRef.current.px + (e.clientX - dragStartRef.current.mx),
-      y: dragStartRef.current.py + (e.clientY - dragStartRef.current.my),
-    });
+    const rawX = dragStartRef.current.px + (e.clientX - dragStartRef.current.mx);
+    const rawY = dragStartRef.current.py + (e.clientY - dragStartRef.current.my);
+    setPan(clampPan(rawX, rawY));
   };
 
   const handlePointerUp = () => {
@@ -470,9 +487,13 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
       const factor = e.deltaY > 0 ? 0.92 : 1.09;
-      setZoom((prev) => Math.max(0.42, Math.min(1.55, prev * factor)));
+      setZoom((prev) => {
+        const nextZ = Math.max(0.42, Math.min(1.45, prev * factor));
+        setPan((p) => clampPan(p.x, p.y, nextZ));
+        return nextZ;
+      });
     } else {
-      setPan((prev) => ({ x: prev.x - e.deltaX, y: prev.y }));
+      setPan((prev) => clampPan(prev.x - e.deltaX, prev.y));
     }
   };
 
@@ -490,7 +511,7 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     <section
       id="sacred-timeline-section"
       aria-label="Sacred Timeline"
-      className="relative w-full h-[calc(100vh-4rem)] min-h-[680px] cosmic-canvas overflow-hidden flex flex-col border-b border-[#d96226]/25"
+      className="relative isolate z-0 w-full h-[calc(100vh-4rem)] min-h-[580px] cosmic-canvas overflow-hidden flex flex-col border-b border-[#d96226]/30"
     >
       {/* Top workspace control strip */}
       <div className="relative z-20 px-6 md:px-10 pt-5 pb-3 flex flex-wrap items-end justify-between gap-6 pointer-events-none">
@@ -952,14 +973,14 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           </AnimatePresence>
         </div>
 
-        {/* Past Milestone Hover Preview Card */}
+        {/* Past Milestone Hover Preview Card (positioned safely above footer bar) */}
         <AnimatePresence>
           {hoveredPast && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 8 }}
-              className="absolute left-6 bottom-6 z-30 max-w-sm bg-[#16120f]/95 border border-[#f2b949]/30 rounded-xl p-4 shadow-xl pointer-events-none"
+              className="absolute left-6 bottom-4 z-30 max-w-sm bg-[#16120f]/95 backdrop-blur-md border border-[#f2b949]/30 rounded-xl p-4 shadow-xl pointer-events-none"
             >
               <div className="text-[11px] font-mono text-[#a69987] tabular-nums">
                 {hoveredPast.startDate}
@@ -982,54 +1003,85 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
 
-        {/* Orphaned branch notice */}
-        {orphans.length > 0 && !hoveredPast && (
-          <div className="absolute left-6 bottom-6 z-30 flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1f130e]/95 border border-[#ef7835]/50 text-xs">
-            <GitMerge className="w-4 h-4 text-[#ef7835] shrink-0" />
-            <span className="text-[#f4dfd1]">
-              {orphans.length} unmerged branch{orphans.length > 1 ? 'es' : ''}: <strong>{orphans[0].title}</strong>
+      {/* Dedicated solid-frosted bottom footer strip (zero overlap with zoomed timeline labels!) */}
+      <div className="relative z-30 shrink-0 min-h-14 px-4 sm:px-6 md:px-10 py-2 bg-[#0d0a08]/95 backdrop-blur-md border-t border-[#d96226]/20 flex flex-wrap items-center justify-between gap-3">
+        {/* Left: Orphaned branch notice or subtle status */}
+        <div className="flex items-center min-w-0">
+          {orphans.length > 0 ? (
+            <div className="flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#1f130e] border border-[#ef7835]/50 text-xs">
+              <GitMerge className="w-3.5 h-3.5 text-[#ef7835] shrink-0" />
+              <span className="text-[#f4dfd1] truncate max-w-[200px] sm:max-w-[260px]">
+                {orphans.length} unmerged: <strong>{orphans[0].title}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => onRequestOrphanMerge(orphans[0].id)}
+                className="px-2 py-0.5 rounded bg-[#d96226] text-[#fff8ef] font-semibold hover:bg-[#ef7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Merge
+              </button>
+            </div>
+          ) : (
+            <span className="hidden md:inline font-mono text-[10.5px] text-[#8a7d6d] whitespace-nowrap">
+              Drag to pan · Ctrl+Scroll to zoom
             </span>
-            <button
-              type="button"
-              onClick={() => onRequestOrphanMerge(orphans[0].id)}
-              className="px-2.5 py-1 rounded-md bg-[#d96226] text-[#fff8ef] font-semibold hover:bg-[#ef7835] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Merge Branch
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* Bottom-right Semantic Zoom Controls */}
-        <div className="absolute right-6 bottom-6 z-30 flex items-center gap-1.5 bg-[#16120f]/94 border border-[#d96226]/30 rounded-xl p-1.5 shadow-lg">
-          <span className="hidden sm:inline font-mono text-[10px] text-[#f2b949] px-2 whitespace-nowrap">
+        {/* Center: Clean Scroll to Time Theater trigger */}
+        <button
+          type="button"
+          onClick={onScrollToTheater}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-[#cabba7] hover:text-[#f8d47b] hover:bg-white/[0.05] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <span>Scroll to Time Theater</span>
+          <ChevronDown className="w-3.5 h-3.5" />
+        </button>
+
+        {/* Right: Semantic Zoom Controls */}
+        <div className="flex items-center gap-1 bg-[#16120f] border border-[#d96226]/30 rounded-xl p-1 shrink-0">
+          <span className="hidden lg:inline font-mono text-[10px] text-[#f2b949] px-2 whitespace-nowrap">
             {zoomTierLabel}
           </span>
-          <div className="hidden sm:block w-px h-4 bg-white/[0.1]" />
+          <div className="hidden lg:block w-px h-4 bg-white/[0.1]" />
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.42, Number((z - 0.14).toFixed(2))))}
+            onClick={() =>
+              setZoom((z) => {
+                const nextZ = Math.max(0.42, Number((z - 0.14).toFixed(2)));
+                setPan((p) => clampPan(p.x, p.y, nextZ));
+                return nextZ;
+              })
+            }
             aria-label="Zoom out timeline"
-            className="p-2 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            <ZoomOut className="w-4 h-4" />
+            <ZoomOut className="w-3.5 h-3.5" />
           </button>
-          <span className="font-mono text-[11px] tabular-nums text-[#a69987] w-11 text-center">
+          <span className="font-mono text-[11px] tabular-nums text-[#a69987] w-10 text-center">
             {Math.round(zoom * 100)}%
           </span>
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.min(1.55, Number((z + 0.14).toFixed(2))))}
+            onClick={() =>
+              setZoom((z) => {
+                const nextZ = Math.min(1.45, Number((z + 0.14).toFixed(2)));
+                setPan((p) => clampPan(p.x, p.y, nextZ));
+                return nextZ;
+              })
+            }
             aria-label="Zoom in timeline"
-            className="p-2 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors cursor-pointer"
           >
-            <ZoomIn className="w-4 h-4" />
+            <ZoomIn className="w-3.5 h-3.5" />
           </button>
           <div className="w-px h-4 bg-white/[0.1] mx-0.5" />
           <button
             type="button"
             onClick={centerOnNow}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Compass className="w-3.5 h-3.5" />
             Now
@@ -1037,22 +1089,12 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
           <button
             type="button"
             onClick={fitTimeline}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
+            className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs text-[#c7baa8] hover:text-[#f4ece0] hover:bg-white/[0.06] transition-colors whitespace-nowrap cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
             Fit
           </button>
         </div>
-
-        {/* Scroll down hint into the TVA Time Theater */}
-        <button
-          type="button"
-          onClick={onScrollToTheater}
-          className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 text-xs text-[#a69987] hover:text-[#f8d47b] transition-colors cursor-pointer"
-        >
-          <span>Scroll to Time Theater</span>
-          <ChevronDown className="w-3.5 h-3.5" />
-        </button>
       </div>
     </section>
   );
