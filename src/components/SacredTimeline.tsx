@@ -265,6 +265,121 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
     [lifeRecords, goals, startingPoint, zoom, focusedBranchId]
   );
 
+  // Loki walking & dramatic Season 2 finale coronation choreography
+  const [lokiDisplayPos, setLokiDisplayPos] = useState<{ x: number; y: number }>(() => ({
+    x: layout.avatarX,
+    y: layout.avatarY,
+  }));
+  const [lokiWalking, setLokiWalking] = useState(false);
+  const [lokiFacingDir, setLokiFacingDir] = useState<1 | -1>(1);
+  const [lokiMoveDuration, setLokiMoveDuration] = useState(1.2);
+  const [coronationPhase, setCoronationPhase] = useState<'idle' | 'marching' | 'conjuring' | 'enthroned'>(
+    () => (layout.isLokiOnThrone ? 'enthroned' : 'idle')
+  );
+  const [showPurposeStamp, setShowPurposeStamp] = useState(false);
+
+  const prevAvatarRef = useRef<{ x: number; y: number; onThrone: boolean; initialized: boolean }>({
+    x: layout.avatarX,
+    y: layout.avatarY,
+    onThrone: layout.isLokiOnThrone,
+    initialized: false,
+  });
+  const lokiTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      lokiTimersRef.current.forEach((id) => window.clearTimeout(id));
+      lokiTimersRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    const prev = prevAvatarRef.current;
+    if (!prev.initialized) {
+      prevAvatarRef.current = {
+        x: layout.avatarX,
+        y: layout.avatarY,
+        onThrone: layout.isLokiOnThrone,
+        initialized: true,
+      };
+      setLokiDisplayPos({ x: layout.avatarX, y: layout.avatarY });
+      setCoronationPhase(layout.isLokiOnThrone ? 'enthroned' : 'idle');
+      return;
+    }
+
+    // Defer the walk until the goal modal closes so the user always sees Loki walk ON the timeline!
+    if (selectedGoalId !== null) {
+      return;
+    }
+
+    const dx = layout.avatarX - prev.x;
+    const enteringThrone = !prev.onThrone && layout.isLokiOnThrone;
+    const leavingThrone = prev.onThrone && !layout.isLokiOnThrone;
+
+    if (Math.abs(dx) < 6 && !enteringThrone && !leavingThrone) {
+      setLokiDisplayPos({ x: layout.avatarX, y: layout.avatarY });
+      return;
+    }
+
+    lokiTimersRef.current.forEach((id) => window.clearTimeout(id));
+    lokiTimersRef.current = [];
+
+    const spineWalkY = layout.centerY - 12;
+
+    if (enteringThrone) {
+      // Dramatic 3-phase Season 2 Finale:
+      // 1) Walk flat ON the golden timeline all the way to the Purpose node
+      // 2) Ascend vertically & conjure the throne with shockwave burst
+      // 3) Sit enthroned above the Purpose
+      const marchMs = Math.min(2800, Math.max(1600, Math.abs(dx) * 3.2));
+      const conjureMs = 1250;
+      setLokiFacingDir(dx >= 0 ? 1 : -1);
+      setLokiMoveDuration(marchMs / 1000);
+      setLokiWalking(true);
+      setCoronationPhase('marching');
+      setShowPurposeStamp(false);
+      setLokiDisplayPos({ x: layout.purposeX, y: spineWalkY });
+
+      const t1 = window.setTimeout(() => {
+        setLokiWalking(false);
+        setCoronationPhase('conjuring');
+        setShowPurposeStamp(true);
+        setLokiDisplayPos({ x: layout.avatarX, y: layout.avatarY });
+      }, marchMs);
+
+      const t2 = window.setTimeout(() => {
+        setCoronationPhase('enthroned');
+        setShowPurposeStamp(false);
+        lokiTimersRef.current = [];
+      }, marchMs + conjureMs);
+
+      lokiTimersRef.current = [t1, t2];
+    } else {
+      // Walk strictly ON the golden timeline from old node to "Where I Stand Now"
+      if (leavingThrone) setCoronationPhase('idle');
+      setShowPurposeStamp(false);
+      const durMs = Math.min(2400, Math.max(900, Math.abs(dx) * 3.0));
+      setLokiFacingDir(dx >= 0 ? 1 : -1);
+      setLokiMoveDuration(durMs / 1000);
+      setLokiWalking(true);
+      setLokiDisplayPos({ x: layout.avatarX, y: spineWalkY });
+
+      const t = window.setTimeout(() => {
+        setLokiWalking(false);
+        setLokiDisplayPos({ x: layout.avatarX, y: layout.avatarY });
+        lokiTimersRef.current = [];
+      }, durMs);
+      lokiTimersRef.current = [t];
+    }
+
+    prevAvatarRef.current = {
+      x: layout.avatarX,
+      y: layout.avatarY,
+      onThrone: layout.isLokiOnThrone,
+      initialized: true,
+    };
+  }, [layout.avatarX, layout.avatarY, layout.centerY, layout.isLokiOnThrone, layout.purposeX, selectedGoalId]);
+
   const maxVisibleRank = getMaxVisibleRankForZoom(zoom);
   const orphans = useMemo(() => detectOrphanBranches(goals), [goals]);
   const metrics = useMemo(() => computeConsolidationMetrics(goals), [goals]);
@@ -651,15 +766,48 @@ export const SacredTimeline: React.FC<SacredTimelineProps> = ({
             </div>
           </button>
 
-          {/* Cute Animated Miniature Loki standing directly on the golden spine (advancing as milestones unlock) */}
+          {/* Cute Animated Miniature Loki walking strictly ON the golden timeline, then ascending to his throne */}
           <motion.div
             className="absolute z-30 -translate-x-1/2 -translate-y-full pointer-events-none"
-            animate={{ left: layout.avatarX, top: layout.avatarY - 2 }}
-            transition={{ type: 'spring', stiffness: 115, damping: 17 }}
+            animate={{ left: lokiDisplayPos.x, top: lokiDisplayPos.y }}
+            transition={
+              coronationPhase === 'marching'
+                ? { left: { duration: lokiMoveDuration, ease: 'linear' }, top: { duration: 0.25, ease: 'easeOut' } }
+                : lokiWalking
+                ? { left: { duration: lokiMoveDuration, ease: 'linear' }, top: { duration: 0.2, ease: 'easeOut' } }
+                : coronationPhase === 'conjuring'
+                ? { top: { duration: 0.75, ease: [0.22, 1, 0.36, 1] }, left: { duration: 0.15 } }
+                : { type: 'spring', stiffness: 120, damping: 18 }
+            }
             data-testid="timeline-avatar"
           >
-            <MiniLokiFigure celebrationSeq={celebrationSeq} size={58} />
+            <MiniLokiFigure
+              celebrationSeq={celebrationSeq}
+              size={coronationPhase === 'enthroned' || coronationPhase === 'conjuring' ? 66 : 58}
+              seated={coronationPhase === 'enthroned'}
+              walking={lokiWalking}
+              facingDir={lokiFacingDir}
+              conjuring={coronationPhase === 'conjuring'}
+            />
           </motion.div>
+
+          {/* Dramatic Season 2 Finale banner stamp when Loki claims his throne at the Purpose */}
+          <AnimatePresence>
+            {showPurposeStamp && (
+              <motion.div
+                initial={{ opacity: 0, scale: 0.85, y: 12 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: -8 }}
+                transition={{ duration: 0.35 }}
+                style={{ left: layout.purposeX, top: layout.centerY - 196 }}
+                className="pointer-events-none absolute -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-[#121f18]/92 border border-[#3ed486]/70 shadow-[0_0_28px_rgba(62,212,134,0.45)] whitespace-nowrap"
+              >
+                <span className="font-mono text-[11px] tracking-[0.2em] uppercase text-[#7cf0b4]">
+                  Glorious Purpose Reached
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Future empty state right after the Initial Point if Purpose was pruned */}
           {!hasPurpose && (

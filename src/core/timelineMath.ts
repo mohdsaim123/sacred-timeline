@@ -52,6 +52,7 @@ export interface TimelineLayout {
   avatarProgress: number; // 0..1 along spine from Starting Point to Purpose
   avatarX: number;
   avatarY: number;
+  isLokiOnThrone: boolean; // True when all non-purpose goals are complete and Loki sits at the Purpose
   pastNodes: PositionedPastNode[];
   goalNodes: PositionedGoalNode[];
   branches: BranchCurve[];
@@ -743,10 +744,17 @@ export function computeTimelineLayout(
     }
   }
 
-  const avatarX =
-    goals.length === 0
-      ? adjustedStartingPointX
-      : adjustedStartingPointX + (purposeX - adjustedStartingPointX) * avatarProgress;
+  // Rule:
+  // - If there is a Purpose AND zero remaining unfinished non-purpose goals (including orphans),
+  //   Loki reaches the Purpose and conjures his throne there (Season 2 finale).
+  // - Otherwise, Loki stands right above the "Where I Stand Now" node.
+  const nonPurposeGoals = ranked.filter((g) => !g.isPurpose);
+  const hasRemainingGoals = nonPurposeGoals.some(
+    (g) => g.isUnmerged || !subtreeCompleteMap.get(g.id)
+  );
+  const isLokiOnThrone = Boolean(purpose) && !hasRemainingGoals;
+  const avatarX = isLokiOnThrone ? purposeX : adjustedStartingPointX;
+  const avatarY = isLokiOnThrone ? centerY - 58 : centerY - 18;
 
   return {
     width,
@@ -758,7 +766,8 @@ export function computeTimelineLayout(
     consolidationRatio,
     avatarProgress,
     avatarX,
-    avatarY: centerY,
+    avatarY,
+    isLokiOnThrone,
     pastNodes,
     goalNodes: Array.from(goalMap.values()),
     branches,

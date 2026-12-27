@@ -6,15 +6,27 @@ interface MiniLokiFigureProps {
   /** Incremented whenever a tiny milestone unlocks to trigger a happy reaction */
   celebrationSeq: number;
   size?: number;
+  /** True when all remaining goals are complete and Loki sits on his throne at the Purpose */
+  seated?: boolean;
+  /** True while Loki walks from one timeline node to another */
+  walking?: boolean;
+  /** +1 facing right, -1 facing left while walking */
+  facingDir?: 1 | -1;
+  /** True during the dramatic Season 2 finale throne conjuring burst */
+  conjuring?: boolean;
 }
 
 /**
- * Option A: Stylized low-poly 3D Loki standing on the Initial Point
- * (and marching forward as tiny milestones unlock).
+ * Option A: Stylized low-poly 3D Loki standing directly above "Where I Stand Now",
+ * walking smoothly between nodes, and dramatically ascending to his throne at the Purpose.
  */
 export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
   celebrationSeq,
   size = 58,
+  seated = false,
+  walking = false,
+  facingDir = 1,
+  conjuring = false,
 }) => {
   const [reacting, setReacting] = useState(false);
 
@@ -38,14 +50,84 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
     []
   );
 
-  const renderWidth = Math.round(size * 1.32);
-  const renderHeight = Math.round(size * 1.56);
+  const renderWidth = Math.round(size * (seated ? 1.62 : 1.32));
+  const renderHeight = Math.round(size * (seated ? 1.72 : 1.56));
+
+  const coronaRays = useMemo(
+    () =>
+      Array.from({ length: 14 }, (_, i) => {
+        const angle = (i / 14) * Math.PI * 2;
+        return {
+          dx: Math.cos(angle) * 78,
+          dy: Math.sin(angle) * 78,
+          color: i % 2 === 0 ? '#3ed486' : '#f8d47b',
+        };
+      }),
+    []
+  );
 
   return (
     <div className="relative flex flex-col items-center pointer-events-none select-none">
+      {/* Subtle emerald & gold temporal footsteps trailing behind while walking */}
+      <AnimatePresence>
+        {walking && !seated && (
+          <div
+            className="absolute bottom-2 flex items-center gap-1.5 z-0"
+            style={{ [facingDir === 1 ? 'right' : 'left']: '72%' }}
+          >
+            {[0, 1, 2].map((i) => (
+              <motion.span
+                key={i}
+                initial={{ opacity: 0.9, scale: 1, y: 0 }}
+                animate={{ opacity: 0, scale: 0.2, y: -8 }}
+                transition={{ duration: 0.55, delay: i * 0.14, repeat: Infinity }}
+                className="w-2 h-2 rounded-full"
+                style={{
+                  backgroundColor: i % 2 === 0 ? '#3ed486' : '#f8d47b',
+                  boxShadow: '0 0 10px rgba(62,212,134,0.8)',
+                }}
+              />
+            ))}
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Dramatic Season 2 Finale emerald-gold Yggdrasil shockwave when conjuring the throne */}
+      <AnimatePresence>
+        {conjuring && (
+          <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
+            <motion.div
+              initial={{ scale: 0.25, opacity: 1 }}
+              animate={{ scale: 3.4, opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.15, ease: 'easeOut' }}
+              className="w-16 h-16 rounded-full border-[3px] border-[#3ed486] shadow-[0_0_40px_rgba(62,212,134,0.85)]"
+            />
+            <motion.div
+              initial={{ scale: 0.15, opacity: 0.95 }}
+              animate={{ scale: 2.6, opacity: 0 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.95, delay: 0.12, ease: 'easeOut' }}
+              className="absolute inset-0 rounded-full border-2 border-[#f8d47b]"
+            />
+            {coronaRays.map((r, idx) => (
+              <motion.span
+                key={idx}
+                initial={{ x: 0, y: 0, scale: 1.3, opacity: 1 }}
+                animate={{ x: r.dx, y: r.dy, scale: 0.15, opacity: 0 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 1.05, ease: 'easeOut' }}
+                className="absolute left-1/2 top-1/2 w-2 h-2 -ml-1 -mt-1 rounded-full"
+                style={{ backgroundColor: r.color, boxShadow: `0 0 12px ${r.color}` }}
+              />
+            ))}
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Celebratory emerald & gold temporal burst */}
       <AnimatePresence>
-        {reacting && (
+        {reacting && !conjuring && (
           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-10">
             <motion.div
               initial={{ scale: 0.4, opacity: 0.9 }}
@@ -73,18 +155,30 @@ export const MiniLokiFigure: React.FC<MiniLokiFigureProps> = ({
         key={celebrationSeq}
         initial={celebrationSeq > 0 ? { y: 0, scale: 1 } : false}
         animate={
-          reacting
+          conjuring
+            ? { y: [0, -14, 0], scale: [1, 1.24, 1.04] }
+            : reacting
             ? { y: [0, -18, 0, -8, 0], scale: [1, 1.12, 0.96, 1.06, 1] }
             : undefined
         }
-        transition={{ duration: 0.78, ease: 'easeOut' }}
+        transition={{ duration: conjuring ? 1.1 : 0.78, ease: 'easeOut' }}
       >
         <TvaLowPolyFigure3D
           character="loki-timeline"
           width={renderWidth}
           height={renderHeight}
           celebrating={reacting}
-          ariaLabel="Miniature low-poly 3D Loki"
+          seated={seated}
+          walking={walking}
+          facingDir={facingDir}
+          conjuring={conjuring}
+          ariaLabel={
+            seated
+              ? 'Miniature low-poly 3D Loki seated on his throne at the Purpose'
+              : walking
+              ? 'Miniature low-poly 3D Loki walking along the Sacred Timeline'
+              : 'Miniature low-poly 3D Loki'
+          }
         />
       </motion.div>
     </div>

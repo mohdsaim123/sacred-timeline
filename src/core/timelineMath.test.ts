@@ -312,3 +312,37 @@ test('hierarchical merging: completed Rank 3 merges onto Rank 2 curve; Rank 2 me
   assert.ok(!allDone.goalNodes.some((n) => n.goal.id === 'r3-done'));
   assert.ok(!allDone.goalNodes.some((n) => n.goal.id === 'r3-open'));
 });
+
+test('Loki stays right above Where I Stand Now when goals remain, and takes his throne at Purpose when all complete', () => {
+  const base = createSeedDatabase();
+  const purpose = base.goals.find((g) => g.isPurpose)!;
+  const openGoal = {
+    id: 'open-1',
+    title: 'Remaining Goal',
+    description: '',
+    notes: '',
+    parentId: purpose.id,
+    mergeTargetId: purpose.id,
+    isPurpose: false,
+    targetDate: '2027-06-01',
+    completed: false,
+    appearance: { type: '3d-preset' as const, presetId: 'orbital-core' as const, accentColor: '#f2b949' },
+    milestones: [{ id: 'm1', title: 'Do it', completed: false }],
+    chatHistory: [],
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+  };
+
+  // While any goal remains unfinished -> Loki stays pinned directly above Where I Stand Now
+  const withOpen = computeTimelineLayout(base.lifeRecords, [purpose, openGoal], base.startingPoint);
+  assert.equal(withOpen.isLokiOnThrone, false);
+  assert.equal(withOpen.avatarX, withOpen.startingPointX);
+  assert.ok(withOpen.avatarY < withOpen.centerY);
+
+  // Once all non-purpose goals are completed -> Loki moves to Purpose and sits on his throne
+  const doneGoal = { ...openGoal, completed: true, completedDate: '2026-09-01' };
+  const allComplete = computeTimelineLayout(base.lifeRecords, [purpose, doneGoal], base.startingPoint);
+  assert.equal(allComplete.isLokiOnThrone, true);
+  assert.equal(allComplete.avatarX, allComplete.purposeX);
+  assert.ok(allComplete.avatarY < allComplete.centerY - 40);
+});
