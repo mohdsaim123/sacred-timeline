@@ -43,7 +43,7 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
   const [holdProgress, setHoldProgress] = useState(0);
   const rafRef = useRef<number | null>(null);
   const startRef = useRef<number>(0);
-  const HOLD_MS = 800;
+  const HOLD_MS = 1600;
 
   const stopHold = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -97,10 +97,10 @@ const DeskCanister: React.FC<DeskCanisterProps> = ({
         onFocus={startHold}
         onBlur={stopHold}
         onClick={() => onTriggerLoad(roll.id)}
-        aria-label={`Insert canister ${roll.title} into Projector Orb (${roll.frames.length} of ${MAX_FRAMES_PER_ROLL} items). Hold 0.8s, click, or drag to the Orb.`}
+        aria-label={`Insert canister ${roll.title} into Projector Orb (${roll.frames.length} of ${MAX_FRAMES_PER_ROLL} items). Hold 1.6s, click, or drag to the Orb.`}
         className="relative flex flex-col items-center cursor-pointer p-2 rounded-xl focus-visible:outline-2 focus-visible:outline-[#f2b949]"
       >
-        {/* 0.8s radial hold indicator */}
+        {/* 1.6s radial hold indicator */}
         <svg
           className="absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] -rotate-90 pointer-events-none"
           viewBox="0 0 88 88"
@@ -541,20 +541,6 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
             )}
           </AnimatePresence>
 
-          {/* Flying Canister Animation into the glowing Orb */}
-          <AnimatePresence>
-            {loadingRollObj && (
-              <motion.div
-                key={`fly-${loadingRollObj.id}`}
-                initial={{ y: 110, x: 220, rotate: -18, scale: 1, opacity: 1 }}
-                animate={{ y: 28, x: 0, rotate: 0, scale: 0.35, opacity: 0.8 }}
-                exit={{ scale: 0.1, opacity: 0 }}
-                transition={{ duration: 0.58, ease: [0.16, 1, 0.3, 1] }}
-                className="absolute bottom-0 z-40 w-12 h-16 rounded border border-white/25 shadow-2xl"
-                style={{ backgroundColor: loadingRollObj.canisterColor }}
-              />
-            )}
-          </AnimatePresence>
         </div>
 
         {/* 3. Mid-Century TVA Desk with Retro-Orange Projector Orb + Loki & Mobius */}
@@ -583,7 +569,7 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
                 orbDragOver ? 'scale-110' : ''
               }`}
             >
-              {/* Glossy Orange Sphere */}
+              {/* Glossy Orange Sphere with Front-Opening Canister Portal */}
               <button
                 type="button"
                 onClick={() => {
@@ -594,19 +580,64 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
                   }
                 }}
                 aria-label={loadedRoll ? 'Toggle Time Theater playback' : 'Projector Orb — drop or choose a film canister'}
-                className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-full cursor-pointer transition-all ${
+                className={`relative w-20 h-20 sm:w-24 sm:h-24 rounded-full cursor-pointer overflow-hidden transition-all ${
                   loadedRoll ? 'tva-orb-sphere-active' : 'tva-orb-sphere'
                 } ${orbDragOver ? 'ring-4 ring-[#f8d47b]' : ''}`}
               >
                 {/* Crisp studio specular highlight */}
-                <span className="absolute top-2.5 left-4 w-6 h-3.5 rounded-full bg-white/45 -rotate-28 blur-[1px]" />
-                <span className="absolute top-5 left-3.5 w-2 h-2 rounded-full bg-white/55" />
-                {loadedRoll && (
-                  <span className="absolute inset-0 rounded-full flex items-center justify-center">
-                    <span className="w-6 h-6 rounded-full border-2 border-[#fff3cc]/70 bg-[#fff3cc]/20" />
-                  </span>
-                )}
+                <span className="absolute top-2.5 left-4 w-6 h-3.5 rounded-full bg-white/45 -rotate-28 blur-[1px] pointer-events-none" />
+                <span className="absolute top-5 left-3.5 w-2 h-2 rounded-full bg-white/55 pointer-events-none" />
+
+                {/* Front circular iris chamber — opens forward when dragging or loading a canister */}
+                <motion.div
+                  initial={false}
+                  animate={{
+                    scale: loadingRollObj || orbDragOver ? 1 : loadedRoll ? 0.58 : 0.36,
+                    opacity: loadingRollObj || orbDragOver ? 1 : loadedRoll ? 0.92 : 0.25,
+                  }}
+                  transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute inset-0 flex items-center justify-center pointer-events-none"
+                >
+                  <div
+                    className={`relative w-11 h-11 sm:w-13 sm:h-13 rounded-full overflow-hidden flex items-center justify-center border-2 transition-colors ${
+                      loadingRollObj || orbDragOver
+                        ? 'bg-[#120904] border-[#f8d47b] shadow-[inset_0_0_16px_rgba(242,185,73,0.75)]'
+                        : 'bg-[#fff3cc]/20 border-[#fff3cc]/70'
+                    }`}
+                  >
+                    {/* Left & right parting front hatch doors */}
+                    <motion.span
+                      initial={false}
+                      animate={{ x: loadingRollObj || orbDragOver ? '-105%' : '0%' }}
+                      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#d95b1a] to-[#f07d34] border-r border-black/30"
+                    />
+                    <motion.span
+                      initial={false}
+                      animate={{ x: loadingRollObj || orbDragOver ? '105%' : '0%' }}
+                      transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#c84d14] to-[#e9732c] border-l border-black/30"
+                    />
+                  </div>
+                </motion.div>
               </button>
+
+              {/* Front-Entry Canister Animation sliding directly into the open front of the Orb */}
+              <AnimatePresence>
+                {loadingRollObj && (
+                  <motion.div
+                    key={`front-insert-${loadingRollObj.id}`}
+                    initial={{ y: 74, x: 0, scale: 1.05, opacity: 1 }}
+                    animate={{ y: -12, x: 0, scale: 0.28, opacity: 0.15 }}
+                    exit={{ scale: 0.1, opacity: 0 }}
+                    transition={{ duration: 0.56, ease: [0.22, 1, 0.36, 1] }}
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 w-10 h-13 rounded-sm border border-[#f8d47b]/60 shadow-[0_0_24px_rgba(242,185,73,0.55)]"
+                    style={{
+                      background: `linear-gradient(120deg, ${loadingRollObj.canisterColor} 0%, #241a13 100%)`,
+                    }}
+                  />
+                )}
+              </AnimatePresence>
               {/* Curved Cream Cradle Base (matching the Loki Time Theater orb stand) */}
               <div className="w-18 sm:w-20 h-5 -mt-3.5 rounded-b-2xl bg-gradient-to-b from-[#ebe2d3] to-[#b5aa98] border border-black/40 shadow-lg" />
             </div>
@@ -641,7 +672,7 @@ export const TimeTheaterSection: React.FC<TimeTheaterSectionProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
             <h3 className="text-sm font-semibold text-[#f4ece0]">Canisters on Desk</h3>
             <span className="font-mono text-[11px] text-[#a69987]">
-              Hold 0.8s, click, or drag onto the orange Orb
+              Hold 1.6s, click, or drag onto the orange Orb
             </span>
           </div>
 
